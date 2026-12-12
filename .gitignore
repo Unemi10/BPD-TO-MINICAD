@@ -1,0 +1,12 @@
+node_modules/
+
+# Geheimen en eigen gegevens: nooit naar GitHub
+.env*
+*.key
+*.pem
+data/
+*.zip
+
+.claude/settings.local.json
+Thumbs.db
+Desktop.ini

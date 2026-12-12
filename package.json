@@ -1,0 +1,10 @@
+{
+  "name": "to-minicad",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Overzicht van ploegen en meldingen voor de Terreinondersteuner",
+  "scripts": {
+    "start": "node tools/server.js",
+    "test": "node --test"
+  }
+}

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="nl-BE">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1526">
+<title>TO-MiniCAD</title>
+<link rel="icon" href="img/icon-192.png">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="stijl.css">
+</head>
+<body data-tab="ploegen">
+
+<header class="balk">
+    <div class="merk"><img src="img/icon-192.png" alt="" width="36" height="36"><h1>TO-MiniCAD</h1></div>
+    <div class="tellers" id="tellers"></div>
+    <div class="balkRechts">
+        <button id="radioKnop" class="radio" type="button" title="Radio aan of uit"><i></i><span></span></button>
+        <button id="undoKnop" type="button" title="Ongedaan maken (Ctrl+Z)">Ongedaan maken</button>
+        <button id="kaartKnop" type="button" title="Kaart tonen of verbergen (K)">Kaart</button>
+        <button id="logKnop" type="button" title="Logboek en verslag (L)">Logboek</button>
+        <time id="klok"></time>
+    </div>
+</header>
+
+<nav class="tabs" aria-label="Schermen">
+    <button type="button" data-tab="ploegen">Ploegen</button>
+    <button type="button" data-tab="meldingen">Meldingen</button>
+    <button type="button" data-tab="kaart">Kaart</button>
+</nav>
+
+<main id="scherm">
+    <section class="vak vakPloegen" aria-label="Ploegen">
+        <form id="inmeldForm" class="inmeld">
+            <input id="inmeld" autocomplete="off" spellcheck="false" aria-label="Ploegen inmelden" placeholder="Ploeg inmelden, bv. SANTO-12, WYCAN-3">
+            <button type="submit">Inmelden</button>
+            <input id="zoek" type="search" autocomplete="off" aria-label="Zoek ploeg" placeholder="Zoek ploeg">
+        </form>
+        <div id="ploegen" class="rol"></div>
+    </section>
+
+    <section class="vak vakKaart" id="kaartVak" aria-label="Kaart">
+        <div id="kaart">
+            <img id="kaartBeeld" src="img/kaart.jpg" alt="Kaart met postcodes" draggable="false">
+            <div id="pins"></div>
+        </div>
+        <div class="kaartHint" id="kaartHint" hidden><span></span><button type="button">Annuleren</button></div>
+        <div class="kaartKnoppen">
+            <button type="button" data-zoom="1.5" aria-label="Inzoomen">+</button>
+            <button type="button" data-zoom="0.667" aria-label="Uitzoomen">−</button>
+            <button type="button" data-zoom="0">Hele kaart</button>
+        </div>
+    </section>
+
+    <section class="vak vakMeldingen" aria-label="Meldingen">
+        <div class="vakKop" id="meldingenKop"><h2>Meldingen</h2><span class="dropTekst">Laat hier los voor een nieuwe melding</span><button id="nieuwKnop" class="hoofd" type="button" title="Nieuwe melding (N)">Nieuwe melding</button></div>
+        <div id="meldingen" class="rol"></div>
+    </section>
+</main>
+
+<dialog id="meldingVenster">
+    <form method="dialog" id="meldingForm">
+        <h2></h2>
+        <div class="chips" id="sjablonen"></div>
+        <label>Wat<input name="titel" autocomplete="off" maxlength="80" required placeholder="bv. Overval juwelier"></label>
+        <div class="rij">
+            <label>Waar<input name="plek" autocomplete="off" maxlength="60" placeholder="Postcode of knooppunt, bv. 7203 of B"></label>
+            <fieldset class="prio"><legend>Prioriteit</legend>
+                <label><input type="radio" name="prio" value="1"><span>P1</span></label>
+                <label><input type="radio" name="prio" value="2"><span>P2</span></label>
+                <label><input type="radio" name="prio" value="3"><span>P3</span></label>
+            </fieldset>
+        </div>
+        <p class="hint" id="plekHint"></p>
+        <label>Extra info<textarea name="info" rows="2" maxlength="500" placeholder="Signalement, nummerplaat, richting…"></textarea></label>
+        <fieldset id="formPloegen"><legend>Ploegen sturen</legend><div class="chips"></div></fieldset>
+        <div class="knoppen"><button type="button" data-sluit>Annuleren</button><button class="hoofd" type="submit"></button></div>
+    </form>
+</dialog>
+
+<dialog id="sluitVenster">
+    <form method="dialog" id="sluitForm">
+        <h2></h2>
+        <p class="hint">Alle ploegen worden terug beschikbaar.</p>
+        <div class="chips" id="aflopen"></div>
+        <label>Afloop (mag leeg blijven)<input name="afloop" autocomplete="off" maxlength="300"></label>
+        <div class="knoppen"><button type="button" data-sluit>Annuleren</button><button class="hoofd" type="submit">Melding afsluiten</button></div>
+    </form>
+</dialog>
+
+<dialog id="logVenster" class="lade">
+    <div class="vakKop"><h2>Logboek</h2><button type="button" data-sluit>Sluiten</button></div>
+    <div class="knoppen links"><button type="button" id="verslagKnop" class="hoofd">Verslag kopiëren</button><button type="button" id="dienstKnop">Nieuwe dienst</button></div>
+    <ol id="log" class="rol"></ol>
+</dialog>
+
+<dialog id="dienstVenster">
+    <form method="dialog" id="dienstForm">
+        <h2>Nieuwe dienst starten?</h2>
+        <p>Alle meldingen, notities en het logboek worden gewist. Ploegen op de radio blijven staan. Kopieer eerst je verslag als je het nog nodig hebt.</p>
+        <div class="knoppen"><button type="button" data-sluit>Annuleren</button><button class="hoofd" type="submit">Nieuwe dienst starten</button></div>
+    </form>
+</dialog>
+
+<div id="menu" class="menu" hidden></div>
+<div id="toast" role="status" hidden></div>
+
+<script src="js/postcodes.js"></script>
+<script src="js/roepnummers.js"></script>
+<script src="js/bord.js"></script>
+<script src="js/radio.js"></script>
+<script src="js/kaart.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
