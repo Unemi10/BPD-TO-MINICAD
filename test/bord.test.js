@@ -56,7 +56,7 @@ test("een ploeg zit op hoogstens één melding en pauze haalt ze eraf", () => {
     assert.deepEqual([p.meldingId, p.status], [null, "pauze"]);
 });
 
-test("transport blijft bij de melding en loopt door na het afsluiten, pauze blijft pauze", () => {
+test("transport blijft bij de melding en is na het afsluiten terug beschikbaar, pauze blijft pauze", () => {
     const b = Bord.nieuwBord();
     Bord.inmelden(b, "SANTO-12, SANTO-13, SANTO-14");
     const [p, q, r] = b.ploegen;
@@ -65,7 +65,38 @@ test("transport blijft bij de melding en loopt door na het afsluiten, pauze blij
     Bord.zetStatus(b, q.id, "pauze");
     assert.equal(p.meldingId, m.id);
     Bord.sluit(b, m.id);
-    assert.deepEqual([p.status, p.meldingId, q.status, r.status], ["transport", null, "pauze", "vrij"]);
+    assert.deepEqual([p.status, p.meldingId, q.status, r.status], ["vrij", null, "pauze", "vrij"]);
+});
+
+test("een melding sluit vanzelf als de laatste ploeg vertrekt", () => {
+    const b = Bord.nieuwBord();
+    Bord.inmelden(b, "SANTO-1, SANTO-2");
+    const [p, q] = b.ploegen;
+    const leeg = Bord.maakMelding(b, { titel: "Leeg" });
+    const m = Bord.maakMelding(b, { titel: "A", ploegen: [p.id, q.id] });
+    Bord.zetStatus(b, p.id, "transport");
+    Bord.haalAf(b, p.id);
+    assert.deepEqual([p.status, p.meldingId, m.eind], ["vrij", null, null], "er is nog een ploeg");
+    Bord.zetStatus(b, q.id, "pauze");
+    assert.ok(m.eind && m.vanzelf);
+    assert.equal(leeg.eind, null, "een melding die nog geen ploeg had, blijft open");
+    Bord.haalAf(b, q.id);
+    assert.equal(q.status, "pauze");
+
+    /* Naar een andere melding sturen en uitmelden sluiten de oude melding ook */
+    const m2 = Bord.maakMelding(b, { titel: "B", ploegen: [p.id] });
+    Bord.koppel(b, p.id, leeg.id);
+    assert.ok(m2.eind);
+    Bord.uitmelden(b, p.id);
+    assert.ok(leeg.eind);
+
+    /* Heropend blijft ze open, en van ploeg wisselen sluit niet */
+    Bord.heropen(b, m.id);
+    assert.equal(m.eind, null);
+    Bord.inmelden(b, "SANTO-3");
+    Bord.koppel(b, q.id, m.id);
+    Bord.wijzigMelding(b, m.id, { titel: "A", ploegen: [b.ploegen[1].id] });
+    assert.deepEqual([m.eind, Bord.ploegenVan(b, m.id).map(x => x.naam)], [null, ["SANTO-3"]]);
 });
 
 test("teller: telt elke melding één keer, blijft na het verlaten van de radio, stopt bij nieuwe dienst", () => {
@@ -74,6 +105,7 @@ test("teller: telt elke melding één keer, blijft na het verlaten van de radio,
     const p = b.ploegen[0];
     const m = Bord.maakMelding(b, { titel: "A", ploegen: [p.id] });
     Bord.zetStatus(b, p.id, "vrij");
+    Bord.heropen(b, m.id);
     Bord.koppel(b, p.id, m.id);
     assert.equal(Bord.telling(b, "SANTO-1"), 1);
     Bord.sluit(b, m.id);
@@ -143,6 +175,39 @@ test("nieuwe dienst en opruimen", () => {
     Bord.wisPloegen(b);
     assert.equal(b.ploegen.length, 0);
     assert.equal(Bord.open(b).length, 1);
+});
+
+test("burgers: los van de ploegen, tellen mee per melding", () => {
+    const b = Bord.nieuwBord();
+    assert.deepEqual(Bord.burgersToevoegen(b, " Jan  Peeters, Els,, els "), { nieuw: ["Jan Peeters", "Els"], bestaand: ["Els"] });
+    assert.deepEqual(Bord.inmelden(b, "BURG | Tom, SANTO-1").nieuw, ["Tom", "SANTO-1"]);
+    assert.deepEqual(b.ploegen.map(p => p.naam), ["SANTO-1"]);
+    const tel = () => b.burgers.map(x => x.naam + x.aantal).join(" ");
+
+    const m = Bord.maakMelding(b, { titel: "A", burgers: ["Els", "Tom", "Onbekend"] });
+    assert.deepEqual(m.burgers, ["Els", "Tom"]);
+    assert.equal(tel(), "Jan Peeters0 Els1 Tom1");
+    Bord.wijzigMelding(b, m.id, { titel: "A", burgers: ["Els", "Jan Peeters"] });
+    assert.equal(tel(), "Jan Peeters1 Els1 Tom0");
+    Bord.wijzigMelding(b, m.id, { titel: "A" });
+    assert.deepEqual(m.burgers, ["Els", "Jan Peeters"], "zonder keuze verandert er niets");
+    assert.match(Bord.verslag(b), /Burgers: Els, Jan Peeters/);
+
+    Bord.zetBurger(b, "Tom", false);
+    Bord.zetBurgerAantal(b, "Tom", 4);
+    assert.deepEqual(Bord.burger(b, "tom"), { naam: "Tom", aan: false, aantal: 4 });
+    Bord.burgerWeg(b, "Els");
+    Bord.wijzigMelding(b, m.id, { titel: "A", burgers: ["Els"] });
+    assert.deepEqual(m.burgers, ["Els"], "een verwijderde burger blijft op zijn melding staan");
+    Bord.nieuweDienst(b);
+    assert.equal(tel(), "Jan Peeters0 Tom0");
+});
+
+test("een bord van voor de burgers blijft werken", () => {
+    const b = Bord.lees(JSON.stringify({ versie: 2, ploegen: [], meldingen: [{ id: "x", nr: 1, titel: "A", betrokken: [], notities: [] }] }));
+    assert.deepEqual(b.burgers, []);
+    assert.deepEqual(Bord.burgersVan(b.meldingen[0]), []);
+    Bord.verslag(b);
 });
 
 test("radio: enkel onze kanalen, koppels samen, geen burgers", () => {

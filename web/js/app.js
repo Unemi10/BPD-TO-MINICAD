@@ -18,6 +18,7 @@ try{ Object.assign(voorkeur, JSON.parse(localStorage.getItem(VOORKEUR))); }catch
 let radioStand = { soort: "wacht", tekst: "Radio verbinden…" };
 let filter = null;                 /* enkel ploegen met deze status tonen */
 let sleept = null;                 /* ploeg die nu versleept wordt */
+let vanMelding = false;            /* begon het slepen op de melding zelf? */
 let wachtOpSleep = false;          /* hertekenen zodra het slepen klaar is */
 let geslotenOpen = false;
 let vorige = [];                   /* eerdere borden, voor ongedaan maken */
@@ -60,6 +61,7 @@ function bewaarVoorkeur(){
 /* Elke actie van de TO loopt hierlangs: onthouden, uitvoeren, bewaren, tekenen */
 function doe(actie){
     const foto = JSON.stringify(bord);
+    const waren = Bord.open(bord);
     const uitkomst = actie(bord);
     if(JSON.stringify(bord) !== foto){
         vorige.push(foto);
@@ -67,6 +69,8 @@ function doe(actie){
         bewaar();
     }
     teken();
+    const vanzelf = waren.filter(m => m.eind && m.vanzelf);
+    if(vanzelf.length) toast(vanzelf.map(Bord.kort).join(", ") + " vanzelf afgesloten: geen ploegen meer", true);
     return uitkomst;
 }
 
@@ -226,21 +230,10 @@ function ploegKaartje(p){
         : m ? (p.status === "nb" ? "" : naam + " · ") + Bord.kort(m) : naam;
 
     const kaartje = h("button.ploeg." + p.status, {
-        type: "button", draggable: true,
+        type: "button",
         title: klein ? [p.naam, p.spelers.join(", "), naam, m && Bord.kort(m), p.notitie].filter(Boolean).join(" · ") : undefined,
         onclick: e => ploegMenu(p, e.currentTarget),
-        ondragstart: e => {
-            sleept = p.id;
-            e.dataTransfer.setData("text/plain", p.naam);
-            e.dataTransfer.effectAllowed = "move";
-            sluitMenu();
-            document.body.classList.add("sleept");
-        },
-        ondragend: () => {
-            sleept = null;
-            document.body.classList.remove("sleept");
-            if(wachtOpSleep){ wachtOpSleep = false; teken(); }
-        }
+        ...sleepbaar(p, false)
     },
         h("span.ploegKop", null, h("b", null, p.naam)),
         h("span.ploegInfo", null, spelers, p.tags.map(t => h("small", null, t)),
@@ -252,22 +245,24 @@ function ploegKaartje(p){
     /* De teller is een eigen knop naast het kaartje: een knop in een knop kan niet */
     const n = Bord.telling(bord, p.naam), uitleg = p.naam + " had " + aantalMeldingen(n) + ". Klik om aan te passen.";
     return h("div.ploegVak", null, kaartje,
-        h("button.telling", { type: "button", title: uitleg, "aria-label": uitleg, onclick: e => tellingMenu(p, e.currentTarget) }, String(n)));
+        h("button.telling", { type: "button", title: uitleg, "aria-label": uitleg, onclick: e => tellingMenu(e.currentTarget, p.naam,
+            () => Bord.telling(bord, p.naam), (b, aantal) => Bord.zetTelling(b, p.naam, aantal)) }, String(n)));
 }
 
 const aantalMeldingen = n => n + (n === 1 ? " melding" : " meldingen");
 
-/* Het aantal meldingen van een ploeg met de hand aanpassen */
-function tellingMenu(p, anker){
-    const zet = n => doe(b => Bord.zetTelling(b, p.naam, n));
-    const stap = d => { zet(Math.max(0, Bord.telling(bord, p.naam) + d)); veld.value = Bord.telling(bord, p.naam); };
+/* Het aantal meldingen van een ploeg of burger met de hand aanpassen.
+   nu() geeft het aantal, bewaarAantal(bord, n) zet het. */
+function tellingMenu(anker, naam, nu, bewaarAantal){
+    const zet = n => doe(b => bewaarAantal(b, n));
+    const stap = d => { zet(Math.max(0, nu() + d)); veld.value = nu(); };
     const veld = h("input", {
-        type: "number", min: 0, max: 999, value: Bord.telling(bord, p.naam), "aria-label": "Aantal meldingen van " + p.naam,
+        type: "number", min: 0, max: 999, value: nu(), "aria-label": "Aantal meldingen van " + naam,
         oninput: () => { if(veld.value !== "") zet(veld.value); },
         onkeydown: e => { if(e.key === "Enter") sluitMenu(); }
     });
     menu(anker,
-        h("strong.menuKop", null, p.naam),
+        h("strong.menuKop", null, naam),
         h("p.hint", null, "Aantal meldingen deze dienst"),
         h("div.tellingKeuze", null,
             h("button", { type: "button", "aria-label": "Eén minder", onclick: () => stap(-1) }, "−"),
@@ -276,9 +271,29 @@ function tellingMenu(p, anker){
     veld.select();
 }
 
+/* Een ploeg vastnemen, op haar kaartje of op de melding */
+function sleepbaar(p, opMelding){
+    return {
+        draggable: true,
+        ondragstart: e => {
+            sleept = p.id;
+            vanMelding = opMelding;
+            e.dataTransfer.setData("text/plain", p.naam);
+            e.dataTransfer.effectAllowed = "move";
+            sluitMenu();
+            document.body.classList.add("sleept");
+        },
+        ondragend: () => {
+            sleept = null;
+            document.body.classList.remove("sleept");
+            if(wachtOpSleep){ wachtOpSleep = false; teken(); }
+        }
+    };
+}
+
 /* Maakt van een element een plek waar je een ploeg op kan laten vallen */
-function dropDoel(e, actie){
-    e.addEventListener("dragover", ev => { if(sleept){ ev.preventDefault(); e.classList.add("boven"); } });
+function dropDoel(e, actie, mag = () => true){
+    e.addEventListener("dragover", ev => { if(sleept && mag()){ ev.preventDefault(); e.classList.add("boven"); } });
     e.addEventListener("dragleave", ev => { if(!e.contains(ev.relatedTarget)) e.classList.remove("boven"); });
     e.addEventListener("drop", ev => {
         ev.preventDefault();
@@ -304,7 +319,7 @@ function tekenMeldingen(){
             h("summary", null, "Afgesloten (" + dicht.length + ")"),
             dicht.map(m => h("div.geslotenRij", null,
                 h("div", null, h("b", null, Bord.kort(m)),
-                    h("span", null, [Bord.uur(m.start) + " tot " + Bord.uur(m.eind), m.betrokken.join(", "), m.afloop].filter(Boolean).join(" · "))),
+                    h("span", null, [Bord.uur(m.start) + " tot " + Bord.uur(m.eind), m.betrokken.join(", "), Bord.burgersVan(m).length && "Burgers: " + m.burgers.join(", "), m.afloop].filter(Boolean).join(" · "))),
                 h("button", { type: "button", onclick: () => doe(b => Bord.heropen(b, m.id)) }, "Heropenen")))) : "");
 }
 
@@ -326,14 +341,15 @@ function meldingKaart(m){
             : Bord.plekTekst(m.plek)) : null,
         m.info ? h("p.info", null, m.info) : null,
         h("div.ploegRijen", null,
-            ploegen.map(p => h("div.ploegRij." + p.status, null,
+            ploegen.map(p => h("div.ploegRij." + p.status, sleepbaar(p, true),
                 h("b", null, p.naam),
                 p.status === "transport" ? h("span", null, "Transport") : null, teller(p.sinds),
                 h("button.kruis", { type: "button", title: p.naam + " van deze melding halen", "aria-label": p.naam + " van deze melding halen",
-                    onclick: () => doe(b => Bord.zetStatus(b, p.id, "vrij")) }, "×"))),
+                    onclick: () => doe(b => Bord.haalAf(b, p.id)) }, "×"))),
             h("button.ploegBij" + (ploegen.length ? "" : ".nodig"), { type: "button", onclick: e => kiesPloeg(m, e.currentTarget) },
                 ploegen.length ? "Ploeg toevoegen" : "Nog geen ploeg. Ploeg toevoegen")),
         voorstelRij(m, ploegen),
+        Bord.burgersVan(m).length ? h("p.burgersBij", null, h("span", null, "Burgers: "), m.burgers.join(", ")) : null,
         m.notities.length ? h("ul.notities", null, m.notities.map(n => h("li", null, h("time", null, Bord.uur(n.t)), n.tekst))) : null,
         h("input.notitieIn", {
             data: { houd: "notitie-" + m.id }, maxLength: 300, autocomplete: "off",
@@ -468,7 +484,7 @@ function plaatsOpKaart(m){
 
 /* ---------- Het menu rechts: logboek, ploeg toevoegen, beheer ---------- */
 
-/* deel: "ladeLog", "ladePloeg" of "ladeBeheer"; leeg = wat laatst open stond */
+/* deel: "ladeLog", "ladePloeg", "ladeBurgers" of "ladeBeheer"; leeg = wat laatst open stond */
 function openLade(deel){
     sluitMenu();
     $("#lade").hidden = false;
@@ -488,7 +504,32 @@ function tekenLade(){
     $("#log").replaceChildren(...(bord.log.length
         ? bord.log.map(l => h("li.log-" + l.soort, null, h("time", null, Bord.uur(l.t)), l.tekst))
         : [h("li", null, "Nog niets gebeurd in deze dienst.")]));
+    tekenBurgers();
     tekenBeheer();
+}
+
+/* Wie het meeste meldingen had, staat bovenaan */
+function tekenBurgers(){
+    const actief = document.activeElement && document.activeElement.dataset.burger;
+    const lijst = bord.burgers.slice().sort((a, b) => b.aantal - a.aantal || opNaam(a, b));
+    $("#burgerAantal").textContent = "(" + lijst.length + ")";
+    $("#burgers").replaceChildren(...(lijst.length ? lijst.map(x => {
+        const bij = Bord.open(bord).filter(m => Bord.burgersVan(m).includes(x.naam)).map(m => "#" + m.nr).join(", ");
+        const uitleg = x.naam + " had " + aantalMeldingen(x.aantal) + ". Klik om aan te passen.";
+        return h("li" + (x.aan ? "" : ".uit"), null,
+            h("div", null, h("b", null, x.naam), bij ? h("span", null, "bij " + bij) : null),
+            h("button.burgerTelling", { type: "button", title: uitleg, "aria-label": uitleg,
+                onclick: e => tellingMenu(e.currentTarget, x.naam, () => (Bord.burger(bord, x.naam) || x).aantal, (b, n) => Bord.zetBurgerAantal(b, x.naam, n)) }, String(x.aantal)),
+            h("button.schakelaar", { type: "button", role: "switch", "aria-checked": String(x.aan), data: { burger: x.naam },
+                title: x.aan ? "Uitzetten" : "Aanzetten", "aria-label": x.naam + " beschikbaar",
+                onclick: () => doe(b => Bord.zetBurger(b, x.naam, !x.aan)) }, h("i")),
+            h("button.kruis", { type: "button", title: x.naam + " verwijderen", "aria-label": x.naam + " verwijderen",
+                onclick: () => { doe(b => Bord.burgerWeg(b, x.naam)); toast("Burger " + x.naam + " verwijderd", true); } }, "×"));
+    }) : [h("li.hint", null, "Nog geen burgers toegevoegd.")]));
+    if(actief){
+        const e = [...$("#burgers").querySelectorAll("[data-burger]")].find(k => k.dataset.burger === actief);
+        if(e) e.focus({ preventScroll: true });
+    }
 }
 
 /* Tekeningetje van een opstelling, zodat je ziet wat je kiest */
@@ -542,13 +583,13 @@ function tekenBeheer(){
             (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})) : "",
         h("hr"),
         h("h3", null, "Dienst"),
-        h("p.hint", null, "Wist de meldingen, de notities, het logboek en de tellers. De ploegen blijven staan en de nummering begint opnieuw bij #1."),
+        h("p.hint", null, "Wist de meldingen, de notities, het logboek en de tellers. De ploegen en burgers blijven staan en de nummering begint opnieuw bij #1."),
         gevaar("Nieuwe dienst starten", "Nieuwe dienst starten?", "Alle meldingen, notities, het logboek en de tellers worden gewist. Kopieer eerst je verslag als je het nog nodig hebt.", Bord.nieuweDienst),
         h("hr"),
         h("h3", null, "Opruimen"),
         h("p.hint", null, "Elke knop vraagt eerst om een bevestiging."),
         gevaar("Ploegen verwijderen", "Alle ploegen verwijderen?", "Wie nog op de radio zit, komt vanzelf terug.", Bord.wisPloegen),
-        gevaar("Alle meldingen verwijderen", "Alle meldingen verwijderen?", "Open en afgesloten meldingen verdwijnen. Ploegen op een melding worden terug beschikbaar, behalve wie op Transport staat.", Bord.wisMeldingen),
+        gevaar("Alle meldingen verwijderen", "Alle meldingen verwijderen?", "Open en afgesloten meldingen verdwijnen. Ploegen op een melding worden terug beschikbaar.", Bord.wisMeldingen),
         gevaar("Logboek verwijderen", "Logboek verwijderen?", "Alle regels in het logboek verdwijnen. De meldingen blijven staan.", Bord.wisLog)
     );
 
@@ -589,6 +630,7 @@ function openMelding(m, ploegIds){
     dienstenZelf = !!(m && m.diensten && m.diensten.length);
     zetDiensten(m ? Bord.dienstenVan(m) : Bord.dienstenVoor(""));
     tekenFormPloegen(ploegIds || []);
+    tekenFormBurgers(m ? Bord.burgersVan(m) : []);
     plekHint();
     $("#meldingVenster").showModal();
     form.titel.focus();
@@ -618,6 +660,26 @@ function tekenFormPloegen(gekozen){
         : [h("p.hint", null, "Er is nu geen passende ploeg beschikbaar.")]));
 }
 
+/* "Geen", of een of meer burgers die aan staan. Wie al op de melding stond, blijft kiesbaar. */
+function tekenFormBurgers(gekozen){
+    const namen = [...gekozen, ...bord.burgers.filter(x => x.aan && !gekozen.includes(x.naam))
+        .sort((a, b) => a.aantal - b.aantal || opNaam(a, b)).map(x => x.naam)];
+    const geen = h("input", { type: "checkbox", checked: !gekozen.length, onchange: () => {
+        form.querySelectorAll("[name=burger]").forEach(i => { i.checked = false; });
+        geen.checked = true;
+    } });
+    const bij = () => { geen.checked = !aangevinkt("burger").length; };
+    $("#formBurgers .chips").replaceChildren(
+        h("label.vink", null, geen, h("span", null, "Geen")),
+        ...namen.map(naam => {
+            const x = Bord.burger(bord, naam);
+            return h("label.vink", null,
+                h("input", { type: "checkbox", name: "burger", value: naam, checked: gekozen.includes(naam), onchange: bij }),
+                h("span", { title: x ? "Had " + aantalMeldingen(x.aantal) : null }, naam, x ? h("i", null, String(x.aantal)) : null));
+        }),
+        namen.length ? "" : h("p.hint", null, "Burgers voeg je toe via Menu > Burgers."));
+}
+
 $("#formDiensten .chips").append(...Bord.DIENSTEN.map(d => h("label.vink", null,
     h("input", { type: "checkbox", name: "dienst", value: d, onchange: () => { dienstenZelf = true; tekenFormPloegen(aangevinkt("ploeg")); } }),
     h("span", null, d))));
@@ -633,7 +695,7 @@ function plekHint(){
 form.plek.addEventListener("input", plekHint);
 form.addEventListener("submit", () => {
     const g = { titel: form.titel.value, plek: form.plek.value, info: form.info.value, prio: +form.prio.value,
-        diensten: dienstenZelf ? aangevinkt("dienst") : [] };
+        diensten: dienstenZelf ? aangevinkt("dienst") : [], burgers: aangevinkt("burger") };
     if(bewerkt){ doe(b => Bord.wijzigMelding(b, bewerkt, g)); return; }
     g.ploegen = aangevinkt("ploeg");
     doe(b => Bord.maakMelding(b, g));
@@ -723,6 +785,12 @@ $("#inmeldForm").addEventListener("submit", e => {
     if(u.bestaand.length) toast(u.bestaand.join(", ") + (u.bestaand.length > 1 ? " staan" : " staat") + " al op het bord");
     $("#inmeld").value = "";
 });
+$("#burgerForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const u = doe(b => Bord.burgersToevoegen(b, $("#burgerNaam").value));
+    if(u.bestaand.length) toast(u.bestaand.join(", ") + (u.bestaand.length > 1 ? " staan" : " staat") + " al bij de burgers");
+    $("#burgerNaam").value = "";
+});
 $("#zoek").addEventListener("input", tekenPloegen);
 $("#nieuwKnop").onclick = () => openMelding(null);
 $("#undoKnop").onclick = ongedaan;
@@ -733,14 +801,16 @@ $("#kaartKnop").onclick = () => { voorkeur.kaart = !voorkeur.kaart; bewaarVoorke
 $("#kaartHint button").onclick = stopPlaatsen;
 document.querySelectorAll(".tabs button").forEach(b => { b.onclick = () => b.dataset.tab === "kaart" ? toonKaart() : zetTab(b.dataset.tab); });
 
-/* Een ploeg terug op het bord laten vallen = beschikbaar */
-dropDoel($("#ploegen"), pid => doe(b => Bord.zetStatus(b, pid, "vrij")));
+/* Een ploeg terug op het bord laten vallen = beschikbaar (pauze blijft pauze).
+   Van een melding afgesleept, dan mag je ze eender waar naast de melding laten vallen. */
+dropDoel($("#ploegen"), pid => doe(b => Bord.haalAf(b, pid)));
+dropDoel($("#scherm"), pid => doe(b => Bord.haalAf(b, pid)), () => vanMelding);
 /* Op de kop "Meldingen" laten vallen = nieuwe melding met die ploeg */
 dropDoel($("#meldingenKop"), pid => { teken(); openMelding(null, [pid]); });
 
 document.addEventListener("pointerdown", e => {
     if(!$("#menu").hidden && !e.target.closest("#menu")) sluitMenu();
-    if(!$("#lade").hidden && !e.target.closest("#lade, #ladeKnop, dialog, #toast")) sluitLade();
+    if(!$("#lade").hidden && !e.target.closest("#lade, #ladeKnop, #menu, dialog, #toast")) sluitLade();
 });
 
 document.addEventListener("keydown", e => {

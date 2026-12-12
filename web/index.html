@@ -72,6 +72,17 @@
                 <button type="submit" class="hoofd">Toevoegen</button>
             </form>
         </details>
+        <details name="lade" id="ladeBurgers">
+            <summary>Burgers <span id="burgerAantal"></span></summary>
+            <div class="ladeInhoud">
+                <form id="burgerForm" class="burgerForm">
+                    <label>Naam<input id="burgerNaam" autocomplete="off" spellcheck="false" placeholder="bv. Jan Peeters, Els"></label>
+                    <button type="submit" class="hoofd">Toevoegen</button>
+                </form>
+                <p class="hint">Wie uit staat, kan je niet kiezen bij een melding. Klik op het cijfer om het aantal meldingen aan te passen.</p>
+                <ul id="burgers"></ul>
+            </div>
+        </details>
         <details name="lade" id="ladeBeheer">
             <summary>Beheer</summary>
             <div class="ladeInhoud" id="beheer"></div>
@@ -96,6 +107,7 @@
         <label>Extra info<textarea name="info" rows="2" maxlength="500" placeholder="Signalement, nummerplaat, richting…"></textarea></label>
         <fieldset id="formDiensten"><legend>Voor welke dienst</legend><div class="chips"></div></fieldset>
         <fieldset id="formPloegen"><legend>Ploegen sturen</legend><p class="hint">Wie het minste meldingen had, staat eerst.</p><div class="chips"></div></fieldset>
+        <fieldset id="formBurgers"><legend>Burgers betrokken</legend><div class="chips"></div></fieldset>
         <div class="knoppen"><button type="button" data-sluit>Annuleren</button><button class="hoofd" type="submit"></button></div>
     </form>
 </dialog>
@@ -103,7 +115,7 @@
 <dialog id="sluitVenster">
     <form method="dialog" id="sluitForm">
         <h2></h2>
-        <p class="hint">Ploegen worden terug beschikbaar. Wie op Transport staat, blijft op Transport.</p>
+        <p class="hint">Alle ploegen op deze melding worden terug beschikbaar.</p>
         <div class="chips" id="aflopen"></div>
         <label>Afloop (mag leeg blijven)<input name="afloop" autocomplete="off" maxlength="300"></label>
         <div class="knoppen"><button type="button" data-sluit>Annuleren</button><button class="hoofd" type="submit">Melding afsluiten</button></div>

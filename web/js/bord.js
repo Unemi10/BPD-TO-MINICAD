@@ -57,7 +57,7 @@ const GESLOTEN_MAX = 200;
 /* ---------- Basis ---------- */
 
 function nieuwBord(){
-    return { versie: 2, volgnr: 0, start: Date.now(), ploegen: [], meldingen: [], log: [], tellingen: {} };
+    return { versie: 2, volgnr: 0, start: Date.now(), ploegen: [], meldingen: [], log: [], tellingen: {}, burgers: [] };
 }
 
 /* Herstelt een bewaard bord; een onleesbaar bord geeft null */
@@ -138,6 +138,14 @@ function inmelden(bord, tekst){
         const r = R.parseRadioName(stuk);
         if(!r.roepnummer) return;
 
+        /* "BURG | Els" is geen ploeg maar een burger */
+        if(R.dienstVoor(r.roepnummer, "") === "Burgers"){
+            const u = burgersToevoegen(bord, r.speler || r.roepnummer);
+            uitkomst.nieuw.push(...u.nieuw);
+            uitkomst.bestaand.push(...u.bestaand);
+            return;
+        }
+
         if(bord.ploegen.some(p => p.naam === r.roepnummer)){
             uitkomst.bestaand.push(r.roepnummer);
             return;
@@ -161,11 +169,22 @@ function uitmelden(bord, pid){
     log(bord, "ploeg", p.naam + " uitgemeld");
 }
 
-/* Haalt een ploeg van haar melding, zonder de status te wijzigen */
+/* Haalt een ploeg van haar melding, zonder de status te wijzigen.
+   Was het de laatste ploeg, dan sluit de melding vanzelf. */
 function maakLos(bord, p){
     const m = p.meldingId && melding(bord, p.meldingId);
     p.meldingId = null;
-    if(m) log(bord, "melding", p.naam + " vertrekt van " + kort(m));
+    if(!m) return;
+    log(bord, "melding", p.naam + " vertrekt van " + kort(m));
+    if(!ploegenVan(bord, m.id).length) sluit(bord, m.id, "", true);
+}
+
+/* Ploeg van haar melding gesleept: terug beschikbaar, maar pauze blijft pauze */
+function haalAf(bord, pid){
+    const p = ploeg(bord, pid);
+    if(!p) return;
+    if(p.status === "pauze") maakLos(bord, p);
+    else zetStatus(bord, pid, "vrij");
 }
 
 /* Beschikbaar en pauze halen een ploeg van haar melding. Bij transport blijft
@@ -214,6 +233,65 @@ function koppel(bord, pid, mid){
 }
 
 
+/* ---------- Burgers ----------
+   Geen ploegen: ze staan enkel in het menu en bij een melding. De naam is uniek.
+   { naam, aan, aantal } — wie uit staat, wordt niet aangeboden bij een melding. */
+
+const burger = (bord, naam) =>
+    bord.burgers.find(x => x.naam.toLowerCase() === String(naam).toLowerCase()) || null;
+
+/* "Jan, Els" → { nieuw: [...], bestaand: [...] } */
+function burgersToevoegen(bord, tekst){
+    const uitkomst = { nieuw: [], bestaand: [] };
+    String(tekst || "").split(/[,;\n]+/).forEach(stuk => {
+        const naam = stuk.replace(/\s+/g, " ").trim().slice(0, 40).trim();
+        if(!naam) return;
+        const al = burger(bord, naam);
+        if(al){ uitkomst.bestaand.push(al.naam); return; }
+        bord.burgers.push({ naam: naam, aan: true, aantal: 0 });
+        log(bord, "burger", "Burger " + naam + " toegevoegd");
+        uitkomst.nieuw.push(naam);
+    });
+    return uitkomst;
+}
+
+function zetBurger(bord, naam, aan){
+    const x = burger(bord, naam);
+    if(x) x.aan = !!aan;
+}
+
+function zetBurgerAantal(bord, naam, n){
+    const x = burger(bord, naam);
+    n = Math.floor(Number(n));
+    if(x && n >= 0) x.aantal = Math.min(999, n);
+}
+
+/* Bij meldingen waar de burger al op staat, blijft de naam staan */
+function burgerWeg(bord, naam){
+    const x = burger(bord, naam);
+    if(!x) return;
+    bord.burgers = bord.burgers.filter(y => y !== x);
+    log(bord, "burger", "Burger " + x.naam + " verwijderd");
+}
+
+const burgersVan = (m) => m.burgers || [];
+
+/* Wie erbij komt krijgt een melding bij, wie er weer af gaat een melding minder */
+function zetBurgersBij(bord, m, namen){
+    const waren = burgersVan(m);
+    m.burgers = [...new Set(namen)].filter(naam => waren.includes(naam) || burger(bord, naam));
+    m.burgers.filter(naam => !waren.includes(naam)).forEach(naam => {
+        burger(bord, naam).aantal++;
+        log(bord, "melding", "Burger " + naam + " bij " + kort(m));
+    });
+    waren.filter(naam => !m.burgers.includes(naam)).forEach(naam => {
+        const x = burger(bord, naam);
+        if(x) x.aantal = Math.max(0, x.aantal - 1);
+        log(bord, "melding", "Burger " + naam + " niet meer bij " + kort(m));
+    });
+}
+
+
 /* ---------- Meldingen ---------- */
 
 /* "Verkeersongeval" → ["Politie", "Ambulance"] */
@@ -242,12 +320,13 @@ function maakMelding(bord, g){
         info: String(g.info || "").trim(),
         diensten: g.diensten || [],      /* leeg = volgt uit de titel */
         pos: null, start: Date.now(), eind: null,
-        afloop: "", betrokken: [], notities: []
+        afloop: "", betrokken: [], burgers: [], notities: []
     };
 
     bord.meldingen.unshift(m);
     log(bord, "melding", kort(m) + " gestart" + (m.plek ? " · " + plekTekst(m.plek) : "") + " · P" + m.prio);
     (g.ploegen || []).forEach(pid => koppel(bord, pid, m.id));
+    zetBurgersBij(bord, m, g.burgers || []);
     return m;
 }
 
@@ -267,10 +346,12 @@ function wijzigMelding(bord, mid, g){
     m.info = String(g.info || "").trim();
     if(g.diensten) m.diensten = g.diensten;
     log(bord, "melding", kort(m) + " aangepast");
+    if(g.burgers) zetBurgersBij(bord, m, g.burgers);
 
     if(g.ploegen){
-        ploegenVan(bord, mid).filter(p => !g.ploegen.includes(p.id)).forEach(p => zetStatus(bord, p.id, "vrij"));
+        /* Eerst erbij, dan eraf: anders sluit de melding als ze even zonder ploeg zit */
         g.ploegen.forEach(pid => koppel(bord, pid, mid));
+        ploegenVan(bord, mid).filter(p => !g.ploegen.includes(p.id)).forEach(p => haalAf(bord, p.id));
     }
 }
 
@@ -282,21 +363,23 @@ function notitie(bord, mid, tekst){
     log(bord, "notitie", kort(m) + ": " + t);
 }
 
-function sluit(bord, mid, afloop){
+/* vanzelf = gesloten omdat de laatste ploeg vertrok */
+function sluit(bord, mid, afloop, vanzelf){
 
     const m = melding(bord, mid);
     if(!m || m.eind) return;
 
-    /* Terug beschikbaar, behalve wie nog op transport of pauze staat: dat wijzigt de TO zelf */
+    /* Iedereen terug beschikbaar, ook wie op transport staat. Pauze blijft pauze. */
     ploegenVan(bord, mid).forEach(p => {
         p.meldingId = null;
-        if(p.status === "transport" || p.status === "pauze") return;
+        if(p.status === "pauze") return;
         p.status = "vrij";
         p.sinds = Date.now();
     });
     m.eind = Date.now();
+    m.vanzelf = !!vanzelf;
     m.afloop = String(afloop || "").trim();
-    log(bord, "melding", kort(m) + " afgesloten" + (m.afloop ? " · " + m.afloop : ""));
+    log(bord, "melding", kort(m) + " afgesloten" + (vanzelf ? ", geen ploegen meer" : "") + (m.afloop ? " · " + m.afloop : ""));
 
     /* Enkel de oudste afgesloten meldingen vallen weg */
     const oud = bord.meldingen.filter(x => x.eind).sort((a, b) => b.eind - a.eind).slice(GESLOTEN_MAX);
@@ -311,12 +394,13 @@ function heropen(bord, mid){
     log(bord, "melding", kort(m) + " heropend");
 }
 
-/* Nieuwe dienst: meldingen, logboek en tellers leeg, nummering vanaf #1, ploegen blijven staan */
+/* Nieuwe dienst: meldingen, logboek en tellers leeg, nummering vanaf #1, ploegen en burgers blijven staan */
 function nieuweDienst(bord){
     wisMeldingen(bord);
     bord.ploegen.forEach(p => Object.assign(p, { status: "vrij", notitie: "", sinds: Date.now() }));
     bord.log = [];
     bord.tellingen = {};
+    bord.burgers.forEach(x => { x.aantal = 0; });
     bord.volgnr = 0;
     bord.start = Date.now();
     log(bord, "dienst", "Nieuwe dienst gestart");
@@ -429,6 +513,7 @@ function verslag(bord){
             " · " + uur(m.start) + (m.eind ? " tot " + uur(m.eind) : " (nog open)"));
         if(m.info) regels.push(m.info);
         if(m.betrokken.length) regels.push("Ploegen: " + m.betrokken.join(", "));
+        if(burgersVan(m).length) regels.push("Burgers: " + m.burgers.join(", "));
         m.notities.forEach(n => regels.push("- " + uur(n.t) + " " + n.tekst));
         if(m.afloop) regels.push("Afloop: " + m.afloop);
     });
@@ -440,7 +525,8 @@ function verslag(bord){
 uit.Bord = {
     DIENSTEN, STATUS, SJABLONEN, AFLOPEN,
     nieuwBord, lees, ploeg, melding, ploegenVan, open, kort, plekTekst, uur,
-    inmelden, uitmelden, zetStatus, koppel, telling, zetTelling, dienstenVoor, dienstenVan, voorstel,
+    inmelden, uitmelden, zetStatus, haalAf, koppel, telling, zetTelling, dienstenVoor, dienstenVan, voorstel,
+    burger, burgersToevoegen, zetBurger, zetBurgerAantal, burgerWeg, burgersVan,
     maakMelding, wijzigMelding, notitie, sluit, heropen, nieuweDienst, wisMeldingen, wisPloegen, wisLog,
     syncRadio, verslag
 };
