@@ -5,7 +5,7 @@ const WEB = path.join(__dirname, "..", "web");
 const POORT = process.env.PORT || 3000;
 const SOORT = {
     ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-    ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg"
+    ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp"
 };
 
 http.createServer((vraag, antwoord) => {

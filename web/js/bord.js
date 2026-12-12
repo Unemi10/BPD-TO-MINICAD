@@ -57,7 +57,14 @@ const GESLOTEN_MAX = 200;
 /* ---------- Basis ---------- */
 
 function nieuwBord(){
-    return { versie: 2, volgnr: 0, start: Date.now(), ploegen: [], meldingen: [], log: [], tellingen: {}, burgers: [] };
+    return { versie: 2, volgnr: 0, start: Date.now(), ploegen: [], meldingen: [], log: [], tellingen: {}, burgers: [], shift: null };
+}
+
+/* De shift van de TO: { wie: id van het profiel of null, begin }.
+   Ze loopt door tot een nieuwe dienst, een andere TO, of als de app 4 uur dicht was.
+   gezien = wanneer de app laatst open stond */
+function beginShift(bord, wie, nu, gezien){
+    if(!bord.shift || bord.shift.wie !== wie || nu - gezien > 4 * 3600000) bord.shift = { wie, begin: nu };
 }
 
 /* Herstelt een bewaard bord; een onleesbaar bord geeft null */
@@ -403,6 +410,7 @@ function nieuweDienst(bord){
     bord.burgers.forEach(x => { x.aantal = 0; });
     bord.volgnr = 0;
     bord.start = Date.now();
+    if(bord.shift) bord.shift.begin = bord.start;
     log(bord, "dienst", "Nieuwe dienst gestart");
 }
 
@@ -524,7 +532,7 @@ function verslag(bord){
 
 uit.Bord = {
     DIENSTEN, STATUS, SJABLONEN, AFLOPEN,
-    nieuwBord, lees, ploeg, melding, ploegenVan, open, kort, plekTekst, uur,
+    nieuwBord, lees, beginShift, ploeg, melding, ploegenVan, open, kort, plekTekst, uur,
     inmelden, uitmelden, zetStatus, haalAf, koppel, telling, zetTelling, dienstenVoor, dienstenVan, voorstel,
     burger, burgersToevoegen, zetBurger, zetBurgerAantal, burgerWeg, burgersVan,
     maakMelding, wijzigMelding, notitie, sluit, heropen, nieuweDienst, wisMeldingen, wisPloegen, wisLog,

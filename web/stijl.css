@@ -1,6 +1,6 @@
 /* STIJL.CSS — navy, rustig, één kleur per status.
    De kleuren hieronder zijn de enige plek waar je ze moet aanpassen. */
-:root {
+:root, .staal[data-thema=navy] {
     --grond: #0b1526;
     --vlak: #111f36;
     --vlak2: #182a47;
@@ -9,6 +9,7 @@
     --zacht: #9db0d0;
     --blauw: #2f6fe4;
     --blauwLicht: #8db8ff;
+    --p2: #2f6fe4;                 /* prioriteit 2 blijft blauw, welk thema je ook kiest */
 
     --vrij: #3ecf8e;
     --nb: #ff6b6f;
@@ -30,7 +31,7 @@
 }
 
 /* Lichte weergave (Beheer) */
-.licht {
+.licht, .licht .staal[data-thema=navy] {
     --grond: #e9eef6;
     --vlak: #ffffff;
     --vlak2: #eef3fb;
@@ -50,6 +51,33 @@
     color-scheme: light;
 }
 
+/* Kleurthema's van een profiel. Navy is de gewone kleur hierboven.
+   --tint = kleur van de vlakken, --verz = hoe sterk, --accent = knoppen (witte tekst) */
+[data-thema=zwart] { --tint: 220; --verz: 6%; --accent: #3a68c0; }
+[data-thema=petrol] { --tint: 190; --verz: 42%; --accent: #0f7587; }
+[data-thema=groen] { --tint: 155; --verz: 28%; --accent: #1f7a4d; }
+[data-thema=paars] { --tint: 262; --verz: 32%; --accent: #7650d0; }
+[data-thema=bordeaux] { --tint: 345; --verz: 30%; --accent: #a8324f; }
+[data-thema]:not([data-thema=navy]) {
+    --grond: hsl(var(--tint) var(--verz) 8%);
+    --vlak: hsl(var(--tint) var(--verz) 13%);
+    --vlak2: hsl(var(--tint) var(--verz) 18%);
+    --lijn: hsl(var(--tint) var(--verz) 28%);
+    --tekst: hsl(var(--tint) 30% 95%);
+    --zacht: hsl(var(--tint) 18% 74%);
+    --blauw: var(--accent);
+    --blauwLicht: hsl(var(--tint) 75% 80%);
+}
+.licht[data-thema]:not([data-thema=navy]), .licht [data-thema]:not([data-thema=navy]) {
+    --grond: hsl(var(--tint) var(--verz) 94%);
+    --vlak: #fff;
+    --vlak2: hsl(var(--tint) var(--verz) 96%);
+    --lijn: hsl(var(--tint) var(--verz) 81%);
+    --tekst: hsl(var(--tint) 30% 14%);
+    --zacht: hsl(var(--tint) 14% 38%);
+    --blauwLicht: var(--accent);
+}
+
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; }
@@ -62,6 +90,11 @@ body {
     font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
     overflow: hidden;
 }
+/* Eigen achtergrond van een profiel: altijd rustig genoeg om erop te lezen */
+.metKleur body { background: oklch(from var(--eigen) min(l, .3) min(c, .1) h); }
+.metKleur.licht body { background: oklch(from var(--eigen) max(l, .92) min(c, .04) h); }
+.metFoto body::before { content: ""; position: fixed; inset: -50px; z-index: -1; background: var(--beeld) center / cover; filter: blur(18px) brightness(.75); opacity: .28; }
+.metFoto.licht body::before { filter: blur(18px) contrast(.5) brightness(1.4); opacity: .2; }
 h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
 ul, ol { list-style: none; }
 
@@ -123,6 +156,10 @@ button:not(.icoonKnop, .kruis) > .ic { width: 16px; height: 16px; margin-right: 
 #ladeKnop[aria-expanded=true] { background: var(--blauw); border-color: var(--blauw); color: #fff; }
 .balkRechts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-left: auto; }
 #klok { font: 600 19px/1 var(--cijfers); font-variant-numeric: tabular-nums; min-width: 84px; text-align: right; }
+#shift { display: flex; align-items: center; gap: 6px; color: var(--zacht); white-space: nowrap; }
+#shift .ic { width: 16px; height: 16px; }
+#shift small { font-size: 13px; }
+#shift b { min-width: 42px; color: var(--tekst); font: 600 16px/1 var(--cijfers); font-variant-numeric: tabular-nums; }
 #kaartKnop[aria-pressed=true] { border-color: var(--blauw); }
 .radio { display: flex; align-items: center; gap: 8px; }
 .radio i { width: 8px; height: 8px; border-radius: 50%; background: var(--zacht); }
@@ -288,7 +325,7 @@ main { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 .melding .nr { color: var(--zacht); }
 .melding header .duur { margin-left: auto; color: var(--zacht); }
 .prioLabel { font: 600 13px/1 var(--cijfers); padding: 4px 6px; border-radius: 4px; background: var(--vlak2); color: var(--zacht); }
-.p2 .prioLabel { background: var(--blauw); color: #fff; }
+.p2 .prioLabel { background: var(--p2); color: #fff; }
 .p1 .prioLabel { background: var(--rood); color: #fff; }
 .plek { margin-top: 3px; color: var(--blauwLicht); overflow-wrap: anywhere; }
 .plek button { display: flex; align-items: center; background: none; border: 0; padding: 0; text-align: left; }
@@ -361,7 +398,7 @@ main { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 }
 .pin::after { content: ""; position: absolute; left: -5px; top: -7px; border: 5px solid transparent; border-top: 7px solid #fff; border-bottom: 0; }
 .pin.p1 span { background: var(--rood); }
-.pin.p2 span { background: var(--blauw); }
+.pin.p2 span { background: var(--p2); }
 .pin:focus-visible { outline: none; }
 .pin:focus-visible span { outline: 3px solid var(--blauwLicht); }
 .vakKaart .greep { position: absolute; left: 10px; top: 10px; width: 22px; height: 32px; background: var(--vlak2); border-color: var(--lijn); }
@@ -419,6 +456,7 @@ legend { padding: 0; margin-bottom: 4px; }
 .prio label { display: inline-block; margin-right: 4px; }
 .prio input, .vink input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .prio input:checked + span, .vink input:checked + span { background: var(--blauw); border-color: var(--blauw); color: #fff; font-weight: 600; }
+.prio input[value="2"]:checked + span { background: var(--p2); border-color: var(--p2); }
 .prio input[value="1"]:checked + span { background: var(--rood); border-color: var(--rood); }
 /* Voor welke dienst: elke dienst haar eigen kleur */
 .dienstPolitie { --d: var(--politie); --dt: #fff; }
@@ -506,6 +544,66 @@ button.breed, .schakelaar { width: 100%; min-height: 42px; padding: 8px 14px; te
 #burgers .kruis { display: grid; padding: 6px; background: none; border-color: transparent; color: var(--zacht); }
 #burgers .kruis .ic { width: 16px; height: 16px; }
 #burgers .kruis:hover { color: var(--tekst); border-color: var(--lijn); }
+/* ---------- Startscherm ---------- */
+/* Zelfde vervaging als het oude BPD TO-portaal: wazige foto met een navy waas */
+#start { position: fixed; inset: 0; z-index: 15; display: grid; place-items: center; padding: 16px; overflow: hidden auto; background: #0a1220; }
+#start::before { content: ""; position: fixed; inset: -40px; background: url(img/start.webp) center / cover; filter: blur(8px) saturate(1.15); }
+#start::after { content: ""; position: fixed; inset: 0; background: linear-gradient(rgb(6 12 24 / .5), rgb(6 12 24 / .65)); }
+#startForm {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    justify-items: center;
+    width: min(430px, 100%);
+    padding: 26px 24px 24px;
+    background: color-mix(in srgb, var(--vlak) 88%, transparent);
+    border: 1px solid var(--lijn);
+    border-radius: 14px;
+    box-shadow: 0 18px 50px rgb(0 0 0 / .5);
+}
+#startForm h2 { margin-top: 10px; font: 600 27px/1.2 var(--cijfers); }
+#startForm > .hoofd { width: 100%; min-height: 48px; font-size: 16px; border-radius: var(--hoek); }
+#startKeuze { display: grid; gap: 14px; width: 100%; margin: 22px 0 16px; }
+#startKeuze label { font-weight: 600; }
+#startKeuze label input { margin-top: 4px; font-weight: 400; }
+#startKeuze small { display: block; color: var(--zacht); font-size: 13px; font-weight: 400; }
+.startSoort { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.startSoort button { display: grid; justify-items: center; gap: 2px; padding: 14px 8px; border-radius: var(--hoek); }
+.startSoort button > .ic { width: 28px; height: 28px; margin: 0 0 5px; color: var(--zacht); }
+.startSoort .gezicht { width: 44px; height: 44px; margin-bottom: 5px; font-size: 20px; }
+.startSoort button { align-content: center; min-width: 0; overflow-wrap: anywhere; }
+.startAnder { justify-self: start; margin: -8px 0 0; padding: 2px 4px; font-size: 13px; color: var(--zacht); background: none; border-color: transparent; text-decoration: underline; text-underline-offset: 3px; }
+.startAnder:hover { color: var(--tekst); border-color: transparent; }
+#startKeuze [aria-pressed=true] { border-color: var(--blauwLicht); box-shadow: inset 0 0 0 1px var(--blauwLicht); }
+#startKeuze [aria-pressed=true] .ic { color: var(--blauwLicht); }
+.profielLijst .nieuw { min-height: 40px; padding-left: 12px; gap: 0; }
+
+/* Profiel en statistieken */
+.gezicht { flex: none; display: grid; place-items: center; width: 30px; height: 30px; overflow: hidden; border-radius: 50%; background: var(--blauw); color: #fff; font: 600 15px/1 var(--cijfers); }
+.gezicht img { width: 100%; height: 100%; object-fit: cover; }
+.balkRechts #profielKnop { padding: 1px; border-radius: 50%; }
+.profielKop { display: flex; align-items: center; gap: 10px; }
+.profielKop .gezicht { width: 58px; height: 58px; font-size: 26px; }
+.profielKop div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.profielKop strong { font: 600 18px/1.25 var(--cijfers); }
+.profielKop .hint { display: block; }
+.profielLijst { display: flex; flex-wrap: wrap; gap: 6px; }
+.profielLijst button { display: flex; align-items: center; gap: 8px; padding: 4px 12px 4px 5px; border-radius: 20px; overflow-wrap: anywhere; text-align: left; }
+.themas, .achtergronden { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 6px; }
+.achtergronden button { padding: 8px 4px; }
+.achtergronden [aria-pressed=true] { border-color: var(--blauwLicht); box-shadow: inset 0 0 0 1px var(--blauwLicht); }
+.staal { display: flex; align-items: center; gap: 8px; padding: 9px 10px; background: var(--vlak2); border-color: var(--lijn); color: var(--tekst); }
+.staal i { flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--blauw); }
+.staal[aria-pressed=true] { border-color: var(--blauwLicht); box-shadow: inset 0 0 0 1px var(--blauwLicht); }
+.kleurKeuze { display: flex; align-items: center; gap: 12px; }
+.ladeInhoud .kleurKeuze input { width: 64px; height: 34px; margin: 0; padding: 3px; cursor: pointer; }
+.cijfers { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0 0 8px; }
+.cijfers div { display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 10px 12px; background: var(--vlak2); border-radius: var(--hoek); }
+.cijfers dt { color: var(--zacht); font-size: 13px; }
+.cijfers dd { margin: 0; font: 600 24px/1.2 var(--cijfers); font-variant-numeric: tabular-nums; }
+.cijfers small { margin-left: 8px; color: var(--zacht); font-size: 14px; font-weight: 400; }
+.dienstLijst li { display: grid; grid-template-columns: 1fr 50px 92px 74px; gap: 6px; padding: 6px 0; border-top: 1px solid var(--lijn); font-size: 13px; font-variant-numeric: tabular-nums; }
+.dienstLijst span { color: var(--zacht); text-align: right; }
 #log li { padding: 5px 0; border-top: 1px solid var(--lijn); }
 #log .log-melding { color: var(--blauwLicht); }
 
@@ -572,7 +670,7 @@ button.breed, .schakelaar { width: 100%; min-height: 42px; padding: 8px 14px; te
     .tellers { gap: 0; }
     .tellers button { flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px; font-size: 12px; }
     .ploegRij { gap: 6px; }
-    .merk { display: none; }
+    .merk, #shift small { display: none; }
     .balkRechts { margin: 0; gap: 6px; }
     .rij { grid-template-columns: 1fr; }
     .balkRechts button { padding: 5px 8px; font-size: 13px; }

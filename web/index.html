@@ -37,6 +37,9 @@
     <symbol id="i-Ambulance" viewBox="0 0 24 24"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/></symbol>
     <symbol id="i-Brandweer" viewBox="0 0 24 24"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.4-.5-2-1-3-1.1-2.1-.2-4.1 2-6 .5 2.5 2 4.9 4 6.5s3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.2.4-2.3 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></symbol>
     <symbol id="i-Depannage" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/></symbol>
+    <symbol id="i-klok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-profiel" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+    <symbol id="i-statistiek" viewBox="0 0 24 24"><path d="M5 20v-7M12 20V4M19 20v-11"/></symbol>
     <symbol id="i-heropen" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></symbol>
 </svg>
 
@@ -47,8 +50,10 @@
         <button id="radioKnop" class="radio" type="button" title="Radio aan of uit"><i></i><span></span></button>
         <button id="undoKnop" class="icoonKnop" type="button" title="Ongedaan maken (Ctrl+Z)" aria-label="Ongedaan maken"><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg></button>
         <button id="kaartKnop" class="icoonKnop" type="button" title="Kaart tonen of verbergen (K)" aria-label="Kaart"><svg class="ic" aria-hidden="true"><use href="#i-kaart"/></svg></button>
+        <span id="shift" hidden><svg class="ic" aria-hidden="true"><use href="#i-klok"/></svg><small>Shift</small><b></b></span>
         <time id="klok"></time>
-        <button id="ladeKnop" class="icoonKnop" type="button" aria-expanded="false" aria-controls="lade" title="Menu: logboek, ploeg toevoegen, burgers en beheer" aria-label="Menu"><svg class="ic" aria-hidden="true"><use href="#i-menu"/></svg></button>
+        <button id="profielKnop" type="button" hidden></button>
+        <button id="ladeKnop" class="icoonKnop" type="button" aria-expanded="false" aria-controls="lade" title="Menu: logboek, ploeg toevoegen, burgers, profiel, statistieken en beheer" aria-label="Menu"><svg class="ic" aria-hidden="true"><use href="#i-menu"/></svg></button>
     </div>
 </header>
 
@@ -112,6 +117,14 @@
                 <ul id="burgers"></ul>
             </div>
         </details>
+        <details name="lade" id="ladeProfiel">
+            <summary><svg class="ic" aria-hidden="true"><use href="#i-profiel"/></svg>Profiel</summary>
+            <div class="ladeInhoud" id="profiel"></div>
+        </details>
+        <details name="lade" id="ladeStatistiek">
+            <summary><svg class="ic" aria-hidden="true"><use href="#i-statistiek"/></svg>Statistieken</summary>
+            <div class="ladeInhoud" id="statistiek"></div>
+        </details>
         <details name="lade" id="ladeBeheer">
             <summary><svg class="ic" aria-hidden="true"><use href="#i-beheer"/></svg>Beheer</summary>
             <div class="ladeInhoud" id="beheer"></div>
@@ -159,6 +172,16 @@
     </form>
 </dialog>
 
+<section id="start" aria-label="Startscherm" hidden>
+    <form id="startForm">
+        <img src="img/icon-192.png" alt="" width="84" height="84">
+        <h2>TO-MiniCAD</h2>
+        <p class="hint">Overzicht voor de Terreinondersteuner</p>
+        <div id="startKeuze"></div>
+        <button type="submit" class="hoofd">Ga in dienst als TO</button>
+    </form>
+</section>
+
 <div id="vensterLicht" hidden></div>
 <div id="menu" class="menu" hidden></div>
 <div id="toast" role="status" hidden></div>
@@ -167,6 +190,7 @@
 <script src="js/roepnummers.js"></script>
 <script src="js/bord.js"></script>
 <script src="js/inzetschema.js"></script>
+<script src="js/profiel.js"></script>
 <script src="js/radio.js"></script>
 <script src="js/kaart.js"></script>
 <script src="js/indeling.js"></script>

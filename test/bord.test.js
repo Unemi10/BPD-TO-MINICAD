@@ -250,3 +250,18 @@ test("andere plek wist de handmatige pin; kapotte opslag geeft null", () => {
     assert.equal(m.pos, null);
     assert.equal(Bord.lees("{kapot"), null);
 });
+
+test("de shift loopt door, tot een nieuwe dienst, een andere TO of 4 uur dicht", () => {
+    const UUR = 3600000;
+    const b = Bord.nieuwBord();
+    Bord.beginShift(b, null, UUR, 0);
+    Bord.beginShift(b, null, 4 * UUR, 3 * UUR);
+    assert.equal(b.shift.begin, UUR, "app even dicht: zelfde shift");
+    assert.deepEqual(Bord.lees(JSON.stringify(b)).shift, b.shift);
+    Bord.beginShift(b, "tom", 5 * UUR, 5 * UUR);
+    assert.deepEqual(b.shift, { wie: "tom", begin: 5 * UUR });
+    Bord.beginShift(b, "tom", 10 * UUR, 5 * UUR);
+    assert.equal(b.shift.begin, 10 * UUR);
+    Bord.nieuweDienst(b);
+    assert.deepEqual(b.shift, { wie: "tom", begin: b.start });
+});

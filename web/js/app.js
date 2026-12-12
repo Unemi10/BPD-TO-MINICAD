@@ -5,6 +5,9 @@
 const $ = s => document.querySelector(s);
 const OPSLAG = "toMinicad.bord";
 const VOORKEUR = "toMinicad.voorkeur";
+const PROFIELEN = "toMinicad.profielen";
+const GEZIEN = "toMinicad.gezien";          /* wanneer de app laatst open stond, voor de shiftklok */
+const BEELD = "toMinicad.beeld.";           /* + id van het profiel: de achtergrondfoto */
 
 let bord = Bord.lees(localStorage.getItem(OPSLAG)) || Bord.nieuwBord();
 /* Keuzes van deze gebruiker, los van het bord. indeling: zie indeling.js */
@@ -14,6 +17,9 @@ let voorkeur = {
 };
 const COMPACT_VANAF = 24;
 try{ Object.assign(voorkeur, JSON.parse(localStorage.getItem(VOORKEUR))); }catch(e){}
+
+let profielen = Profiel.lees(localStorage.getItem(PROFIELEN));
+const ik = () => Profiel.actief(profielen);          /* null = zonder profiel */
 
 let radioStand = { soort: "wacht", tekst: "Radio verbinden…" };
 let filter = null;                 /* enkel ploegen met deze status tonen */
@@ -68,16 +74,22 @@ function bewaar(){
 function bewaarVoorkeur(){
     try{ localStorage.setItem(VOORKEUR, JSON.stringify(voorkeur)); }catch(e){}
 }
+function bewaarProfielen(){
+    try{ localStorage.setItem(PROFIELEN, JSON.stringify(profielen)); }
+    catch(e){ toast("Profiel bewaren mislukt: de opslag van je browser is vol."); }
+}
 
 /* Elke actie van de TO loopt hierlangs: onthouden, uitvoeren, bewaren, tekenen */
 function doe(actie){
     const foto = JSON.stringify(bord);
+    const voor = Profiel.merk(bord);
     const waren = Bord.open(bord);
     const uitkomst = actie(bord);
     if(JSON.stringify(bord) !== foto){
         vorige.push(foto);
         if(vorige.length > 30) vorige.shift();
         bewaar();
+        if(ik()){ Profiel.actie(ik(), voor, bord, Date.now()); bewaarProfielen(); }
     }
     teken();
     const vanzelf = waren.filter(m => m.eind && m.vanzelf);
@@ -88,8 +100,10 @@ function doe(actie){
 function ongedaan(){
     const foto = vorige.pop();
     if(!foto) return;
+    const voor = Profiel.merk(bord);
     bord = Bord.lees(foto);
     bewaar();
+    if(profielen.lijst.length){ Profiel.ongedaan(profielen, voor, bord); bewaarProfielen(); }
     teken();
     toast("Laatste actie ongedaan gemaakt");
 }
@@ -462,6 +476,13 @@ function kiesPloeg(m, anker){
 
 let kaartWeg = null;               /* zoals de vensters nu getekend staan */
 function tekenBalk(){
+    const shift = $("#shift");
+    shift.hidden = !bord.shift;
+    if(bord.shift){
+        shift.title = "Je shift begon om " + Bord.uur(bord.shift.begin);
+        shift.querySelector("b").dataset.sinds = bord.shift.begin;
+        shift.querySelector("b").textContent = duur(bord.shift.begin);
+    }
     const r = $("#radioKnop"), aantal = Bord.open(bord).length;
     r.dataset.stand = voorkeur.radio ? radioStand.soort : "uit";
     r.querySelector("span").textContent = voorkeur.radio ? radioStand.tekst : "Radio uit";
@@ -575,13 +596,14 @@ function plaatsOpKaart(m){
 
 /* ---------- Het menu rechts: logboek, ploeg toevoegen, beheer ---------- */
 
-/* deel: "ladeLog", "ladePloeg", "ladeBurgers" of "ladeBeheer"; leeg = wat laatst open stond */
+/* deel: het id van een stuk, bv. "ladeLog" of "ladeProfiel"; leeg = wat laatst open stond */
 function openLade(deel){
     sluitMenu();
     $("#lade").hidden = false;
     $("#ladeKnop").setAttribute("aria-expanded", "true");
     if(deel || !$("#lade details[open]")) $("#" + (deel || "ladeBeheer")).open = true;
     tekenLade();
+    tekenProfiel();
     if(deel === "ladePloeg") $("#inmeld").focus();
 }
 function sluitLade(){
@@ -596,6 +618,7 @@ function tekenLade(){
         ? bord.log.map(l => h("li.log-" + l.soort, null, h("time", null, Bord.uur(l.t)), l.tekst))
         : [h("li", null, "Nog niets gebeurd in deze dienst.")]));
     tekenBurgers();
+    tekenStatistiek();
     tekenBeheer();
 }
 
@@ -676,6 +699,7 @@ function tekenBeheer(){
         h("hr"),
         h("h3", null, "Dienst"),
         h("p.hint", null, "Wist de meldingen, de notities, het logboek en de tellers. De ploegen en burgers blijven staan en de nummering begint opnieuw bij #1."),
+        h("button.breed", { type: "button", onclick: () => zetStart(true) }, "Naar het startscherm"),
         gevaar("Nieuwe dienst starten", "Nieuwe dienst starten?", "Alle meldingen, notities, het logboek en de tellers worden gewist. Kopieer eerst je verslag als je het nog nodig hebt.", Bord.nieuweDienst),
         h("hr"),
         h("h3", null, "Opruimen"),
@@ -692,8 +716,303 @@ function tekenBeheer(){
     }
 }
 
+/* Licht of donker is van de app; thema en achtergrond zijn van het profiel */
 function pasThemaToe(){
-    document.documentElement.classList.toggle("licht", voorkeur.licht);
+    const wortel = document.documentElement, p = ik();
+    const a = p ? p.achtergrond : { soort: "geen" };
+    const beeld = a.soort === "foto" ? localStorage.getItem(BEELD + p.id) : null;
+    wortel.classList.toggle("licht", voorkeur.licht);
+    wortel.classList.toggle("metKleur", a.soort === "kleur");
+    wortel.classList.toggle("metFoto", !!beeld);
+    if(p && p.thema !== "navy") wortel.dataset.thema = p.thema; else delete wortel.dataset.thema;
+    wortel.style.setProperty("--eigen", a.kleur || "");
+    wortel.style.setProperty("--beeld", /^data:image\/[a-z+]+;base64,[\w+/=]+$/.test(beeld || "") ? "url(" + beeld + ")" : "");
+}
+
+
+/* ---------- Profiel en statistieken ---------- */
+
+const gezicht = p => h("span.gezicht", { "aria-hidden": "true" }, p.foto ? h("img", { src: p.foto, alt: "" }) : p.naam[0].toUpperCase());
+
+function tekenProfielKnop(){
+    const p = ik(), k = $("#profielKnop");
+    k.hidden = !p;
+    if(!p) return;
+    k.title = "Profiel van " + p.naam;
+    k.setAttribute("aria-label", k.title);
+    k.replaceChildren(gezicht(p));
+}
+
+/* Na elke wijziging aan een profiel */
+function profielGewijzigd(){
+    bewaarProfielen();
+    /* Wisselen tijdens een shift: de klok loopt door */
+    if(bord.shift && $("#start").hidden){ bord.shift.wie = profielen.actief; bewaar(); }
+    pasThemaToe();
+    tekenProfielKnop();
+    tekenProfiel();
+    tekenLade();
+}
+
+/* Een foto van de computer, verkleind: zo blijft er plaats in de opslag van de browser */
+function kiesFoto(klaar, max, vierkant){
+    const veld = h("input", { type: "file", accept: "image/*" });
+    veld.onchange = () => {
+        if(!veld.files[0]) return;
+        const lezer = new FileReader();
+        const mis = () => toast("Deze foto kan niet geopend worden. Probeer een jpg of png.");
+        lezer.onerror = mis;
+        lezer.onload = () => {
+            const beeld = new Image();
+            beeld.onerror = mis;
+            beeld.onload = () => {
+                let b = beeld.naturalWidth, l = beeld.naturalHeight;
+                if(!b || !l) return mis();
+                const kort = Math.min(b, l);
+                const x = vierkant ? (b - kort) / 2 : 0, y = vierkant ? (l - kort) / 2 : 0;
+                if(vierkant) b = l = kort;
+                const schaal = Math.min(1, max / Math.max(b, l));
+                const doek = h("canvas", { width: Math.max(1, Math.round(b * schaal)), height: Math.max(1, Math.round(l * schaal)) });
+                const c = doek.getContext("2d");
+                c.fillStyle = "#182a47";             /* achter een doorzichtige png */
+                c.fillRect(0, 0, doek.width, doek.height);
+                c.drawImage(beeld, x, y, b, l, 0, 0, doek.width, doek.height);
+                klaar(doek.toDataURL("image/jpeg", .8));
+            };
+            beeld.src = lezer.result;
+        };
+        lezer.readAsDataURL(veld.files[0]);
+    };
+    veld.click();
+}
+
+function kiesAchtergrond(p){
+    kiesFoto(beeld => {
+        try{ localStorage.setItem(BEELD + p.id, beeld); }
+        catch(e){ return toast("Deze foto past niet meer in de opslag van je browser."); }
+        Profiel.wijzig(p, { achtergrond: { soort: "foto" } });
+        profielGewijzigd();
+    }, 1280);
+}
+
+function nieuwProfiel(uitleg){
+    return h("form.burgerForm", { onsubmit: e => {
+        e.preventDefault();
+        const naam = e.target.naam.value;
+        if(Profiel.maak(profielen, naam)){ profielGewijzigd(); toast("Profiel gemaakt"); }
+        else if(naam.trim()) toast("Er bestaat al een profiel met die naam");
+    } },
+        h("label", null, uitleg, h("input", { name: "naam", autocomplete: "off", maxLength: 24, required: true, placeholder: "Gebruikersnaam" })),
+        h("button.hoofd", { type: "submit" }, "Maken"));
+}
+
+function tekenProfiel(){
+
+    if($("#lade").hidden) return;
+    const p = ik();
+    const actief = document.activeElement && document.activeElement.dataset.profiel;
+    const knop = (soort, naam, actie, meer) => h("button" + soort, Object.assign({ type: "button", onclick: actie, data: { profiel: naam } }, meer), naam);
+
+    const wissel = x => { Profiel.kies(profielen, x); profielGewijzigd(); };
+    const anderen = profielen.lijst.filter(x => x !== p).sort(opNaam);
+    const keuze = anderen.length ? [
+        h("h3", null, p ? "Wisselen naar" : "Kies je profiel"),
+        h("div.profielLijst", null, anderen.map(x => h("button", { type: "button", onclick: () => wissel(x.id) }, gezicht(x), h("span", null, x.naam))))
+    ] : [];
+
+    if(!p){
+        $("#profiel").replaceChildren(
+            h("p.hint", null, "Een profiel is niet verplicht. Met een profiel kies je je eigen foto, kleuren en achtergrond, en hou je statistieken bij."),
+            ...keuze,
+            nieuwProfiel("Nieuw profiel"));
+        return;
+    }
+
+    const a = p.achtergrond;
+    const zet = w => { Profiel.wijzig(p, w); profielGewijzigd(); };
+    const soort = (id, naam, actie) => knop("", naam, actie || (() => zet({ achtergrond: { soort: id } })), { "aria-pressed": String(a.soort === id) });
+
+    $("#profiel").replaceChildren(
+        h("div.profielKop", null, gezicht(p),
+            h("div", null, h("strong", null, p.naam), h("span.hint", null, p.discord ? "Discord: " + p.discord : "")),
+            knop("", p.foto ? "Andere foto" : "Foto kiezen", () => kiesFoto(foto => zet({ foto }), 160, true)),
+            p.foto ? h("button.icoonKnop", { type: "button", title: "Foto verwijderen", "aria-label": "Foto verwijderen", onclick: () => zet({ foto: "" }) }, icoon("vuilbak")) : null),
+        /* Niet alles hertekenen: anders ben je het volgende veld kwijt als je Tab gebruikt */
+        h("label", null, "Gebruikersnaam", h("input", { value: p.naam, maxLength: 24, autocomplete: "off", spellcheck: false, onchange: e => {
+            if(!Profiel.hernoem(profielen, p, e.target.value) && e.target.value.trim()) toast("Er bestaat al een profiel met die naam");
+            e.target.value = p.naam;
+            $("#profiel .profielKop strong").textContent = p.naam;
+            bewaarProfielen();
+            tekenProfielKnop();
+        } })),
+        h("label", null, "Discord-naam (mag leeg blijven)", h("input", { value: p.discord, maxLength: 38, autocomplete: "off", spellcheck: false, placeholder: "bv. tom.peeters", onchange: e => {
+            Profiel.wijzig(p, { discord: e.target.value });
+            e.target.value = p.discord;
+            $("#profiel .profielKop .hint").textContent = p.discord ? "Discord: " + p.discord : "";
+            bewaarProfielen();
+        } })),
+        h("hr"),
+        h("h3", null, "Kleurthema"),
+        h("div.themas", null, Profiel.THEMAS.map(t => h("button.staal", {
+            type: "button", "aria-pressed": String(p.thema === t.id), data: { thema: t.id, profiel: t.naam }, onclick: () => zet({ thema: t.id })
+        }, h("i"), t.naam))),
+        h("h3", null, "Achtergrond"),
+        h("div.achtergronden", null,
+            soort("geen", "Van het thema"),
+            soort("kleur", "Eigen kleur"),
+            soort("foto", "Eigen foto", localStorage.getItem(BEELD + p.id) ? null : () => kiesAchtergrond(p))),
+        a.soort === "kleur" ? h("label.kleurKeuze", null, "Kleur", h("input", { type: "color", value: a.kleur, data: { profiel: "kleur" },
+            oninput: e => { Profiel.wijzig(p, { achtergrond: { kleur: e.target.value } }); pasThemaToe(); },
+            onchange: bewaarProfielen })) : "",
+        a.soort === "kleur" ? h("p.hint", null, "De app maakt je kleur donkerder of lichter waar nodig, zodat alles leesbaar blijft.") : "",
+        a.soort === "foto" ? knop("", "Andere achtergrond kiezen", () => kiesAchtergrond(p)) : "",
+        h("hr"),
+        ...keuze,
+        nieuwProfiel("Nog een profiel maken"),
+        knop(".breed", "Verder zonder profiel", () => wissel(null)),
+        knop(".gevaar.breed", "Profiel verwijderen", () => {
+            vraag("Profiel " + p.naam + " verwijderen?", "Je foto, achtergrond en statistieken zijn dan weg. Dit kan je niet ongedaan maken. Het bord blijft staan.", "Profiel verwijderen");
+            vraagActie = () => {
+                Profiel.verwijder(profielen, p.id);
+                localStorage.removeItem(BEELD + p.id);
+                profielGewijzigd();
+                toast("Profiel verwijderd");
+            };
+        })
+    );
+
+    if(actief){
+        const e = [...$("#profiel").querySelectorAll("[data-profiel]")].find(k => k.dataset.profiel === actief);
+        if(e) e.focus({ preventScroll: true });
+    }
+}
+
+/* ---------- Startscherm ---------- */
+
+/* Binnen hetzelfde venster onthouden: na herladen ben je nog in dienst */
+const IN_DIENST = "toMinicad.inDienst";
+let startMet = false;              /* met of zonder profiel */
+let startAnder = false;            /* de lijst met andere profielen staat open */
+let startNieuw = false;            /* het veld voor een nieuw profiel staat open */
+let startLeeg = false;             /* eerst een nieuwe dienst, met een leeg bord */
+
+function zetStart(open){
+    $("#start").hidden = !open;
+    document.querySelectorAll(".balk, .tabs, #scherm").forEach(e => { e.inert = open; });
+    try{ if(open) sessionStorage.removeItem(IN_DIENST); else sessionStorage.setItem(IN_DIENST, "1"); }catch(e){}
+    if(!open) return;
+    sluitMenu();
+    sluitLade();
+    stopPlaatsen();
+    startMet = !!ik();
+    startAnder = startNieuw = startLeeg = false;
+    tekenStart();
+    $("#startForm [type=submit]").focus();
+}
+
+function tekenStart(){
+
+    const vorig = Profiel.laatst(profielen);
+    const kies = (met, pid) => {
+        startMet = met;
+        startAnder = startNieuw = false;
+        Profiel.kies(profielen, pid);
+        profielGewijzigd();
+        tekenStart();
+    };
+    const optie = (met, beeld, naam, uitleg) => h("button", {
+        type: "button", "aria-pressed": String(startMet === met && !startNieuw), onclick: () => kies(met, met && vorig ? vorig.id : null)
+    }, beeld, h("b", null, naam), h("small", null, uitleg));
+
+    const n = bord.meldingen.length;
+
+    $("#startKeuze").replaceChildren(
+        h("div.startSoort", null,
+            vorig ? optie(true, gezicht(vorig), vorig.naam, "Laatst gebruikt") : optie(true, icoon("profiel"), "Profiel maken", "Eigen stijl en statistieken"),
+            optie(false, icoon("kruis"), "Zonder profiel", "Meteen beginnen")),
+        vorig ? h("button.startAnder", { type: "button", "aria-expanded": String(startAnder), onclick: () => {
+            startAnder = !startAnder;
+            startNieuw = false;
+            tekenStart();
+            $(".startAnder").focus();
+        } }, "Ander profiel") : "",
+        startAnder ? h("div.profielLijst", null,
+            profielen.lijst.filter(x => x !== vorig).sort(opNaam).map(x => h("button", { type: "button", onclick: () => kies(true, x.id) }, gezicht(x), h("span", null, x.naam))),
+            h("button.nieuw", { type: "button", "aria-pressed": String(startNieuw), onclick: () => {
+                startMet = startNieuw = true;
+                tekenStart();
+                $("#startNaam").focus();
+            } }, icoon("plus"), "Nieuw profiel")) : "",
+        startMet && (!vorig || startNieuw) ? h("label", null, "Gebruikersnaam", h("input", { id: "startNaam", maxLength: 24, autocomplete: "off", spellcheck: false, required: true })) : "",
+        n ? h("button.schakelaar", { type: "button", role: "switch", "aria-checked": String(startLeeg), onclick: e => {
+            startLeeg = !startLeeg;
+            e.currentTarget.setAttribute("aria-checked", String(startLeeg));
+        } }, h("span", null, "Begin met een leeg bord", h("small", null,
+            "Er " + (n === 1 ? "staat nog 1 melding" : "staan nog " + n + " meldingen") + " op, gestart op "
+            + new Date(bord.start).toLocaleDateString("nl-BE", { day: "numeric", month: "long" }) + " om " + Bord.uur(bord.start))), h("i")) : ""
+    );
+}
+
+function startShift(){
+    Bord.beginShift(bord, profielen.actief, Date.now(), +localStorage.getItem(GEZIEN));
+    bewaar();
+    tekenBalk();
+}
+
+$("#startForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const veld = $("#startNaam");
+    if(veld){
+        if(!Profiel.maak(profielen, veld.value)){
+            toast(veld.value.trim() ? "Er bestaat al een profiel met die naam" : "Geef een gebruikersnaam in");
+            return veld.focus();
+        }
+        profielGewijzigd();
+    }
+    startShift();
+    if(startLeeg) doe(Bord.nieuweDienst);
+    if(ik()){ Profiel.begin(ik(), bord, Date.now()); bewaarProfielen(); }
+    zetStart(false);
+    toast(ik() ? "Goede dienst, " + ik().naam + "!" : "Goede dienst!", startLeeg);
+});
+
+const uren = ms => { const m = Math.floor(ms / 60000); return Math.floor(m / 60) + "u" + String(m % 60).padStart(2, "0"); };
+const getal = (n, komma) => n.toLocaleString("nl-BE", { maximumFractionDigits: komma || 0 });
+
+function tekenStatistiek(){
+
+    const p = ik();
+    if(!p){
+        $("#statistiek").replaceChildren(
+            h("p.hint", null, "Statistieken worden enkel bijgehouden met een profiel."),
+            h("button", { type: "button", onclick: () => openLade("ladeProfiel") }, "Naar profiel"));
+        return;
+    }
+    const s = Profiel.statistiek(p);
+    const tegel = (waarde, naam, extra) => h("div", null, h("dt", null, naam), h("dd", null, waarde, extra ? h("small", null, extra) : null));
+
+    $("#statistiek").replaceChildren(
+        h("h3", null, "Totaal van " + p.naam),
+        h("dl.cijfers", null,
+            tegel(getal(s.diensten), "TO-diensten"),
+            tegel(getal(Math.floor(s.ms / 60000)), "Minuten als TO", s.ms >= 3600000 ? uren(s.ms) : ""),
+            tegel(getal(s.meldingen), "Meldingen"),
+            tegel(getal(s.gemiddeld, 1), "Meldingen per dienst")),
+        h("h3", null, "Records"),
+        h("dl.cijfers", null,
+            tegel(getal(s.ploegen), "Meeste ploegen in een dienst"),
+            tegel(getal(s.drukste), "Meeste meldingen in een dienst"),
+            tegel(getal(s.open), "Meeste meldingen tegelijk open"),
+            tegel(uren(s.langste), "Langste dienst")),
+        s.vaakst ? h("p", null, "Vaakste melding: ", h("b", null, s.vaakst.titel), " (" + s.vaakst.aantal + "×)") : "",
+        s.laatste.length ? h("h3", null, "Laatste diensten") : "",
+        h("ul.dienstLijst", null, s.laatste.map(d => h("li", null,
+            h("b", null, new Date(d.begin).toLocaleDateString("nl-BE", { day: "numeric", month: "short", year: "numeric" })),
+            h("span", null, uren(d.ms)),
+            h("span", null, d.meldingen + (d.meldingen === 1 ? " melding" : " meldingen")),
+            h("span", null, d.ploegen + (d.ploegen === 1 ? " ploeg" : " ploegen"))))),
+        h("p.hint", null, "Een dienst telt vanaf Ga in dienst als TO. De tijd stopt als je een uur niets doet of de app sluit. Nieuwe dienst starten doe je onder Beheer.")
+    );
 }
 
 
@@ -890,6 +1209,7 @@ $("#zoek").addEventListener("input", tekenPloegen);
 $("#nieuwKnop").onclick = () => openMelding(null);
 $("#undoKnop").onclick = ongedaan;
 $("#ladeKnop").onclick = () => $("#lade").hidden ? openLade() : sluitLade();
+$("#profielKnop").onclick = () => $("#lade").hidden || !$("#ladeProfiel").open ? openLade("ladeProfiel") : sluitLade();
 document.addEventListener("fullscreenchange", tekenLade);
 $("#allePins").onclick = toonAlles;
 $("#slotKnop").onclick = () => zetSlot(!slotOpen);
@@ -906,7 +1226,7 @@ dropDoel($("#meldingenKop"), pid => { teken(); openMelding(null, [pid]); });
 
 document.addEventListener("pointerdown", e => {
     if(!$("#menu").hidden && !e.target.closest("#menu")) sluitMenu();
-    if(!$("#lade").hidden && !e.target.closest("#lade, #ladeKnop, #menu, dialog, #toast")) sluitLade();
+    if(!$("#lade").hidden && !e.target.closest("#lade, #ladeKnop, #profielKnop, #menu, dialog, #toast")) sluitLade();
 });
 
 document.addEventListener("keydown", e => {
@@ -917,7 +1237,7 @@ document.addEventListener("keydown", e => {
         stopPlaatsen();
         return;
     }
-    if(document.querySelector("dialog[open]") || e.target.matches("input, textarea")) return;
+    if(!$("#start").hidden || document.querySelector("dialog[open]") || e.target.matches("input, textarea")) return;
 
     if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z"){ e.preventDefault(); sluitMenu(); ongedaan(); return; }
     if(e.ctrlKey || e.metaKey || e.altKey) return;
@@ -932,6 +1252,15 @@ document.addEventListener("keydown", e => {
 
 /* Staat de app in een tweede venster open, dan blijven beide gelijk */
 window.addEventListener("storage", e => {
+    if(e.key === PROFIELEN){
+        const toen = JSON.stringify([ik()].map(p => p && [p.id, p.naam, p.foto, p.discord, p.thema, p.achtergrond]));
+        profielen = Profiel.lees(e.newValue);
+        const nu = JSON.stringify([ik()].map(p => p && [p.id, p.naam, p.foto, p.discord, p.thema, p.achtergrond]));
+        if(toen !== nu){ pasThemaToe(); tekenProfielKnop(); tekenProfiel(); }
+        tekenLade();
+        if(!$("#start").hidden){ startMet = !!ik(); tekenStart(); }
+        return;
+    }
     if(e.key !== OPSLAG || !e.newValue) return;
     const nieuw = Bord.lees(e.newValue);
     if(nieuw){ bord = nieuw; vorige = []; teken(); }
@@ -940,7 +1269,12 @@ window.addEventListener("storage", e => {
 function tik(){
     $("#klok").textContent = new Date().toLocaleTimeString("nl-BE");
     document.querySelectorAll("[data-sinds]").forEach(t => { t.textContent = duur(+t.dataset.sinds); });
+    if(!$("#start").hidden || Date.now() - geteld < 60000) return;
+    geteld = Date.now();
+    try{ localStorage.setItem(GEZIEN, geteld); }catch(e){}
+    if(Profiel.tel(ik(), bord, geteld)){ bewaarProfielen(); tekenLade(); }
 }
+let geteld = 0;                    /* wanneer de tijd van de dienst laatst bijgeteld is */
 
 
 /* ---------- Start ---------- */
@@ -951,8 +1285,11 @@ Indeling.start({
     gewijzigd: stand => { voorkeur.indeling = stand; bewaarVoorkeur(); tekenLade(); }
 });
 pasThemaToe();
+tekenProfielKnop();
 Kaart.start({ bijPin: toonMelding, bijSleep: vraagPin });
 zetSlot(false);
+if(!sessionStorage.getItem(IN_DIENST)) zetStart(true);
+else if(!bord.shift) startShift();
 new ResizeObserver(() => { if(kolommen() !== kolommenNu) teken(); }).observe($("#meldingen"));
 tik();
 setInterval(tik, 1000);
