@@ -7,7 +7,12 @@ const OPSLAG = "toMinicad.bord";
 const VOORKEUR = "toMinicad.voorkeur";
 
 let bord = Bord.lees(localStorage.getItem(OPSLAG)) || Bord.nieuwBord();
-let voorkeur = { radio: true, kaart: true };
+/* Keuzes van deze gebruiker, los van het bord. indeling: zie indeling.js */
+let voorkeur = {
+    radio: true, kaart: true, indeling: null,
+    compact: false, autoCompact: true, licht: false, perRoepnaam: false, spelers: true
+};
+const COMPACT_VANAF = 24;
 try{ Object.assign(voorkeur, JSON.parse(localStorage.getItem(VOORKEUR))); }catch(e){}
 
 let radioStand = { soort: "wacht", tekst: "Radio verbinden…" };
@@ -104,7 +109,6 @@ const keuze = (tekst, actie, klasse) =>
 function ploegMenu(p, anker){
 
     const naarMelding = Bord.open(bord).filter(m => m.id !== p.meldingId);
-    const zet = (status, reden) => () => doe(b => Bord.zetStatus(b, p.id, status, reden));
 
     const notitie = h("input", {
         value: p.notitie, maxLength: 80, placeholder: "bv. met K9", "aria-label": "Notitie bij " + p.naam,
@@ -119,15 +123,14 @@ function ploegMenu(p, anker){
     menu(anker,
         h("strong.menuKop", null, p.naam),
         p.spelers.length ? h("p.hint", null, p.spelers.join(", ")) : null,
-        h("div.menuRij", null,
-            p.status !== "vrij" ? keuze("Beschikbaar", zet("vrij")) : null,
-            p.status === "onderweg" ? keuze("Ter plaatse", zet("terplaatse")) : null,
-            p.status === "terplaatse" ? keuze("Terug onderweg", zet("onderweg")) : null),
+        h("div.statusKeuze", null, Object.entries(Bord.STATUS).map(([status, naam]) => {
+            const k = keuze(naam, () => doe(b => Bord.zetStatus(b, p.id, status)), status);
+            k.setAttribute("aria-pressed", String(p.status === status));
+            return k;
+        })),
         h("span.menuTitel", null, "Naar melding"),
         naarMelding.map(m => keuze(Bord.kort(m), () => doe(b => Bord.koppel(b, p.id, m.id)), "menuItem")),
         keuze("Nieuwe melding met deze ploeg", () => openMelding(null, [p.id]), "menuItem"),
-        h("span.menuTitel", null, "Niet beschikbaar"),
-        h("div.menuRij", null, Bord.REDENEN.map(r => keuze(r, zet("nb", r)))),
         h("span.menuTitel", null, "Notitie, bewaar met Enter"),
         notitie,
         !p.radio || p.radioWeg || !voorkeur.radio
@@ -154,7 +157,7 @@ function teken(){
     tekenMeldingen();
     tekenKaart();
     tekenBalk();
-    if($("#logVenster").open) tekenLog();
+    tekenLade();
 
     document.querySelectorAll("[data-houd]").forEach(i => {
         if(teksten[i.dataset.houd]) i.value = teksten[i.dataset.houd];
@@ -172,39 +175,59 @@ function tekenTellers(){
     }));
 }
 
-const VOLGORDE = { vrij: 0, onderweg: 1, terplaatse: 2, nb: 3 };
+const VOLGORDE = { vrij: 0, nb: 1, transport: 2, pauze: 3 };
+
+const compact = () => voorkeur.compact || (voorkeur.autoCompact && bord.ploegen.length >= COMPACT_VANAF);
+
+/* "SANTO-12" → "SANTO" */
+const roepnaam = p => p.naam.replace(/-?\d[^-]*$/, "") || p.naam;
 
 function tekenPloegen(){
 
     const zoek = $("#zoek").value.trim().toLowerCase();
     const past = p => (!filter || p.status === filter) &&
-        (!zoek || [p.naam, p.notitie, p.reden, ...p.spelers].join(" ").toLowerCase().includes(zoek));
+        (!zoek || [p.naam, p.notitie, ...p.spelers].join(" ").toLowerCase().includes(zoek));
 
     const lijst = bord.ploegen.filter(past).sort((a, b) => VOLGORDE[a.status] - VOLGORDE[b.status] || opNaam(a, b));
 
-    const groepen = Bord.DIENSTEN.map(dienst => {
-        const leden = lijst.filter(p => p.dienst === dienst);
+    /* Per dienst, of per roepnaam in de volgorde van de diensten */
+    const namen = voorkeur.perRoepnaam
+        ? [...new Set(Bord.DIENSTEN.flatMap(d => lijst.filter(p => p.dienst === d).map(roepnaam).sort()))]
+        : Bord.DIENSTEN;
+
+    const groepen = namen.map(naam => {
+        const leden = lijst.filter(p => (voorkeur.perRoepnaam ? roepnaam(p) : p.dienst) === naam);
         return leden.length ? h("section.groep", null,
-            h("h2", null, dienst, h("span", null, String(leden.length))),
+            h("h3", null, naam, h("span", null, String(leden.length))),
             h("div.kaartjes", null, leden.map(ploegKaartje))) : null;
     }).filter(Boolean);
 
+    $("#ploegen").classList.toggle("compact", compact());
     $("#ploegen").replaceChildren(...(groepen.length ? groepen : [leegPloegen()]));
 }
 
 function leegPloegen(){
     if(bord.ploegen.length) return h("p.leeg", null, "Geen ploeg gevonden met deze zoekopdracht of filter.");
-    return h("p.leeg", null, voorkeur.radio
-        ? "Nog geen ploegen. Wie op de radio zit, verschijnt hier vanzelf. Je kan ploegen ook zelf inmelden."
-        : "Nog geen ploegen. Zet de radio aan of meld hierboven een ploeg in.");
+    return h("div.leeg", null,
+        h("p", null, voorkeur.radio ? "Nog geen ploegen. Wie op de radio zit, verschijnt hier vanzelf." : "Nog geen ploegen. De radio staat uit."),
+        h("button", { type: "button", onclick: () => openLade("ladePloeg") }, "Zelf een ploeg toevoegen"));
 }
 
 function ploegKaartje(p){
 
     const m = p.meldingId && Bord.melding(bord, p.meldingId);
+    const klein = compact();
+    const naam = Bord.STATUS[p.status];
+    const spelers = voorkeur.spelers && p.spelers.length ? h("span.spelers", null, p.spelers.join(", ")) : null;
 
-    return h("button.ploeg." + p.status, {
+    /* Op een melding zegt de melding genoeg; enkel transport staat er nog bij */
+    const status = klein
+        ? [p.status === "transport" || p.status === "pauze" ? naam : !m && p.status === "nb" ? "N/B" : "", m ? "#" + m.nr : ""].filter(Boolean).join(" ")
+        : m ? (p.status === "nb" ? "" : naam + " · ") + Bord.kort(m) : naam;
+
+    const kaartje = h("button.ploeg." + p.status, {
         type: "button", draggable: true,
+        title: klein ? [p.naam, p.spelers.join(", "), naam, m && Bord.kort(m), p.notitie].filter(Boolean).join(" · ") : undefined,
         onclick: e => ploegMenu(p, e.currentTarget),
         ondragstart: e => {
             sleept = p.id;
@@ -219,14 +242,38 @@ function ploegKaartje(p){
             if(wachtOpSleep){ wachtOpSleep = false; teken(); }
         }
     },
-        h("span.ploegKop", null,
-            h("b", null, p.naam),
-            p.tags.map(t => h("small", null, t)),
-            teller(p.sinds)),
-        p.spelers.length ? h("span.spelers", null, p.spelers.join(", ")) : null,
-        h("span.ploegStatus", null, m ? Bord.STATUS[p.status] + " · " + Bord.kort(m) : (p.reden || Bord.STATUS[p.status])),
+        h("span.ploegKop", null, h("b", null, p.naam)),
+        h("span.ploegInfo", null, spelers, p.tags.map(t => h("small", null, t)),
+            klein ? h("span.statusTekst", null, status) : null, teller(p.sinds)),
+        klein ? null : h("span.statusTekst", null, status),
         p.notitie ? h("span.ploegNotitie", null, p.notitie) : null,
         p.radioWeg ? h("span.ploegWeg", null, "Niet meer op de radio") : null);
+
+    /* De teller is een eigen knop naast het kaartje: een knop in een knop kan niet */
+    const n = Bord.telling(bord, p.naam), uitleg = p.naam + " had " + aantalMeldingen(n) + ". Klik om aan te passen.";
+    return h("div.ploegVak", null, kaartje,
+        h("button.telling", { type: "button", title: uitleg, "aria-label": uitleg, onclick: e => tellingMenu(p, e.currentTarget) }, String(n)));
+}
+
+const aantalMeldingen = n => n + (n === 1 ? " melding" : " meldingen");
+
+/* Het aantal meldingen van een ploeg met de hand aanpassen */
+function tellingMenu(p, anker){
+    const zet = n => doe(b => Bord.zetTelling(b, p.naam, n));
+    const stap = d => { zet(Math.max(0, Bord.telling(bord, p.naam) + d)); veld.value = Bord.telling(bord, p.naam); };
+    const veld = h("input", {
+        type: "number", min: 0, max: 999, value: Bord.telling(bord, p.naam), "aria-label": "Aantal meldingen van " + p.naam,
+        oninput: () => { if(veld.value !== "") zet(veld.value); },
+        onkeydown: e => { if(e.key === "Enter") sluitMenu(); }
+    });
+    menu(anker,
+        h("strong.menuKop", null, p.naam),
+        h("p.hint", null, "Aantal meldingen deze dienst"),
+        h("div.tellingKeuze", null,
+            h("button", { type: "button", "aria-label": "Eén minder", onclick: () => stap(-1) }, "−"),
+            veld,
+            h("button", { type: "button", "aria-label": "Eén meer", onclick: () => stap(1) }, "+")));
+    veld.select();
 }
 
 /* Maakt van een element een plek waar je een ploeg op kan laten vallen */
@@ -281,13 +328,12 @@ function meldingKaart(m){
         h("div.ploegRijen", null,
             ploegen.map(p => h("div.ploegRij." + p.status, null,
                 h("b", null, p.naam),
-                h("span", null, Bord.STATUS[p.status]), teller(p.sinds),
-                p.status === "onderweg"
-                    ? h("button", { type: "button", onclick: () => doe(b => Bord.zetStatus(b, p.id, "terplaatse")) }, "Is ter plaatse") : null,
+                p.status === "transport" ? h("span", null, "Transport") : null, teller(p.sinds),
                 h("button.kruis", { type: "button", title: p.naam + " van deze melding halen", "aria-label": p.naam + " van deze melding halen",
                     onclick: () => doe(b => Bord.zetStatus(b, p.id, "vrij")) }, "×"))),
             h("button.ploegBij" + (ploegen.length ? "" : ".nodig"), { type: "button", onclick: e => kiesPloeg(m, e.currentTarget) },
                 ploegen.length ? "Ploeg toevoegen" : "Nog geen ploeg. Ploeg toevoegen")),
+        voorstelRij(m, ploegen),
         m.notities.length ? h("ul.notities", null, m.notities.map(n => h("li", null, h("time", null, Bord.uur(n.t)), n.tekst))) : null,
         h("input.notitieIn", {
             data: { houd: "notitie-" + m.id }, maxLength: 300, autocomplete: "off",
@@ -307,15 +353,39 @@ function meldingKaart(m){
     return dropDoel(kaart, pid => doe(b => Bord.koppel(b, pid, m.id)));
 }
 
-function kiesPloeg(m, anker){
-    const vrij = bord.ploegen.filter(p => p.status === "vrij")
-        .sort((a, b) => Bord.DIENSTEN.indexOf(a.dienst) - Bord.DIENSTEN.indexOf(b.dienst) || opNaam(a, b));
-    menu(anker,
-        h("strong.menuKop", null, "Beschikbare ploegen"),
-        vrij.length ? vrij.map(p => keuze(p.naam, () => doe(b => Bord.koppel(b, p.id, m.id)), "menuItem"))
-                    : h("p.hint", null, "Er is nu geen ploeg beschikbaar."));
+/* Voorgestelde ploegen onder een melding, voor elke dienst die er nog niet is */
+function voorstelRij(m, ploegen){
+    const diensten = Bord.dienstenVan(m).filter(d => !ploegen.some(p => p.dienst === d));
+    if(!diensten.length) return null;
+    const perDienst = diensten.length === 1 ? 3 : 2;
+    return h("div.voorstel", null, diensten.map(d => {
+        const lijst = Bord.voorstel(bord, [d]).slice(0, perDienst);
+        return h("div", null,
+            h("span", null, d + (lijst.length ? "" : ": niemand beschikbaar")),
+            lijst.map(p => h("button", {
+                type: "button", title: p.naam + " naar deze melding sturen (had " + aantalMeldingen(Bord.telling(bord, p.naam)) + ")",
+                onclick: () => doe(b => Bord.koppel(b, p.id, m.id))
+            }, p.naam, h("i", null, String(Bord.telling(bord, p.naam))))));
+    }));
 }
 
+function kiesPloeg(m, anker){
+    const diensten = Bord.dienstenVan(m);
+    const groep = (titel, lijst) => lijst.length ? [h("span.menuTitel", null, titel), lijst.map(p => {
+        const k = keuze(p.naam, () => doe(b => Bord.koppel(b, p.id, m.id)), "menuItem");
+        k.append(h("i", null, aantalMeldingen(Bord.telling(bord, p.naam))));
+        return k;
+    })] : [];
+    const passend = Bord.voorstel(bord, diensten);
+    const andere = bord.ploegen.filter(p => p.status === "vrij" && !passend.includes(p))
+        .sort((a, b) => Bord.DIENSTEN.indexOf(a.dienst) - Bord.DIENSTEN.indexOf(b.dienst) || opNaam(a, b));
+    menu(anker,
+        h("strong.menuKop", null, "Ploeg toevoegen"),
+        ...(passend.length ? groep("Voorgesteld", passend) : [h("p.hint", null, "Geen passende ploeg beschikbaar (" + diensten.join(", ") + ").")]).flat(),
+        ...groep("Andere ploegen", andere).flat());
+}
+
+let kaartWeg = null;               /* zoals de vensters nu getekend staan */
 function tekenBalk(){
     const r = $("#radioKnop"), aantal = Bord.open(bord).length;
     r.dataset.stand = voorkeur.radio ? radioStand.soort : "uit";
@@ -323,7 +393,10 @@ function tekenBalk(){
     r.setAttribute("aria-pressed", String(voorkeur.radio));
     $("#undoKnop").disabled = !vorige.length;
     $("#kaartKnop").setAttribute("aria-pressed", String(voorkeur.kaart));
-    document.body.classList.toggle("zonderKaart", !voorkeur.kaart);
+    if(document.body.classList.toggle("zonderKaart", !voorkeur.kaart) !== kaartWeg){
+        kaartWeg = !voorkeur.kaart;
+        Indeling.teken();
+    }
     document.querySelectorAll(".tabs button").forEach(b => {
         b.setAttribute("aria-pressed", String(b.dataset.tab === document.body.dataset.tab));
         if(b.dataset.tab === "meldingen") b.textContent = "Meldingen" + (aantal ? " (" + aantal + ")" : "");
@@ -345,6 +418,7 @@ function tekenKaart(){
     if(tekst === pinsNu) return;
     pinsNu = tekst;
     Kaart.zetPins(lijst);
+    $("#allePins").disabled = !lijst.length;
 }
 
 function zetTab(tab){ document.body.dataset.tab = tab; tekenBalk(); }
@@ -352,6 +426,12 @@ function zetTab(tab){ document.body.dataset.tab = tab; tekenBalk(); }
 function toonKaart(){
     if(!voorkeur.kaart){ voorkeur.kaart = true; bewaarVoorkeur(); }
     zetTab("kaart");
+}
+
+/* Alle open meldingen samen op de kaart */
+function toonAlles(){
+    toonKaart();
+    setTimeout(() => { if(!Kaart.allePins()) toast("Er staat nog geen open melding op de kaart"); }, 60);
 }
 
 /* Even wachten: het kaartvak krijgt pas een grootte nadat het zichtbaar is */
@@ -386,6 +466,104 @@ function plaatsOpKaart(m){
 }
 
 
+/* ---------- Het menu rechts: logboek, ploeg toevoegen, beheer ---------- */
+
+/* deel: "ladeLog", "ladePloeg" of "ladeBeheer"; leeg = wat laatst open stond */
+function openLade(deel){
+    sluitMenu();
+    $("#lade").hidden = false;
+    $("#ladeKnop").setAttribute("aria-expanded", "true");
+    if(deel || !$("#lade details[open]")) $("#" + (deel || "ladeBeheer")).open = true;
+    tekenLade();
+    if(deel === "ladePloeg") $("#inmeld").focus();
+}
+function sluitLade(){
+    $("#lade").hidden = true;
+    $("#ladeKnop").setAttribute("aria-expanded", "false");
+}
+
+function tekenLade(){
+    if($("#lade").hidden) return;
+    $("#logAantal").textContent = "(" + bord.log.length + ")";
+    $("#log").replaceChildren(...(bord.log.length
+        ? bord.log.map(l => h("li.log-" + l.soort, null, h("time", null, Bord.uur(l.t)), l.tekst))
+        : [h("li", null, "Nog niets gebeurd in deze dienst.")]));
+    tekenBeheer();
+}
+
+/* Tekeningetje van een opstelling, zodat je ziet wat je kiest */
+function schets(n){
+    if(typeof n === "string") return h("i");
+    const a = schets(n.a), b = schets(n.b);
+    a.style.flexGrow = n.r;
+    b.style.flexGrow = 1 - n.r;
+    return h("span.schets." + (n.d === "h" ? "hor" : "ver"), null, a, b);
+}
+
+function tekenBeheer(){
+
+    const actief = document.activeElement && document.activeElement.dataset.beheer;
+
+    const schakelaar = (naam, aan, wissel) => h("button.schakelaar", {
+        type: "button", role: "switch", "aria-checked": String(aan), onclick: wissel, data: { beheer: naam }
+    }, h("span", null, naam), h("i"));
+
+    const voorkeurKnop = (naam, sleutel) => schakelaar(naam, voorkeur[sleutel], () => {
+        voorkeur[sleutel] = !voorkeur[sleutel];
+        bewaarVoorkeur();
+        pasThemaToe();
+        teken();
+    });
+
+    const stand = Indeling.stand();
+    const opstelling = (sleutel, naam, uitleg, beeld) => h("button" + (sleutel ? "" : ".auto"), {
+        type: "button", title: uitleg, "aria-pressed": String(stand === sleutel), data: { beheer: "indeling " + naam },
+        onclick: () => { Indeling.zet(sleutel); tekenBeheer(); }
+    }, beeld, h("span", null, naam));
+
+    const gevaar = (naam, titel, tekst, actie) => h("button.gevaar.breed", {
+        type: "button", onclick: () => vraag(titel, tekst, naam, actie)
+    }, naam);
+
+    $("#beheer").replaceChildren(
+        h("h3", null, "Weergave"),
+        voorkeurKnop("Compacte weergave", "compact"),
+        voorkeurKnop("Vanzelf compact vanaf " + COMPACT_VANAF + " ploegen", "autoCompact"),
+        voorkeurKnop("Lichte weergave", "licht"),
+        voorkeurKnop("Groeperen per roepnaam", "perRoepnaam"),
+        voorkeurKnop("Spelersnamen", "spelers"),
+        ...(innerWidth > 900 ? [
+            h("div.indelingKop", null, "Indeling", stand && typeof stand === "object" ? h("span", null, "Eigen") : null),
+            h("div.opstellingen", null,
+                opstelling(null, "Auto", "Past zich aan je scherm aan", schets(Indeling.OPSTELLINGEN.naast.boom)),
+                Object.entries(Indeling.OPSTELLINGEN).map(([sleutel, o]) => opstelling(sleutel, o.naam, o.uitleg, schets(o.boom))))
+        ] : []),
+        document.fullscreenEnabled ? schakelaar("Volledig scherm", !!document.fullscreenElement, () =>
+            (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})) : "",
+        h("hr"),
+        h("h3", null, "Dienst"),
+        h("p.hint", null, "Wist de meldingen, de notities, het logboek en de tellers. De ploegen blijven staan en de nummering begint opnieuw bij #1."),
+        gevaar("Nieuwe dienst starten", "Nieuwe dienst starten?", "Alle meldingen, notities, het logboek en de tellers worden gewist. Kopieer eerst je verslag als je het nog nodig hebt.", Bord.nieuweDienst),
+        h("hr"),
+        h("h3", null, "Opruimen"),
+        h("p.hint", null, "Elke knop vraagt eerst om een bevestiging."),
+        gevaar("Ploegen verwijderen", "Alle ploegen verwijderen?", "Wie nog op de radio zit, komt vanzelf terug.", Bord.wisPloegen),
+        gevaar("Alle meldingen verwijderen", "Alle meldingen verwijderen?", "Open en afgesloten meldingen verdwijnen. Ploegen op een melding worden terug beschikbaar.", Bord.wisMeldingen),
+        gevaar("Logboek verwijderen", "Logboek verwijderen?", "Alle regels in het logboek verdwijnen. De meldingen blijven staan.", Bord.wisLog)
+    );
+
+    /* Met het toetsenbord verder kunnen na een wijziging */
+    if(actief){
+        const e = [...$("#beheer").querySelectorAll("[data-beheer]")].find(k => k.dataset.beheer === actief);
+        if(e) e.focus({ preventScroll: true });
+    }
+}
+
+function pasThemaToe(){
+    document.documentElement.classList.toggle("licht", voorkeur.licht);
+}
+
+
 /* ---------- Vensters ---------- */
 
 let bewerkt = null;                /* id van de melding in het venster, of null = nieuw */
@@ -407,16 +585,43 @@ function openMelding(m, ploegIds){
         form.plek.value = m.plek;
         form.info.value = m.info;
     }else{
-        const gekozen = ploegIds || [];
-        const keuzes = bord.ploegen.filter(p => p.status === "vrij" || gekozen.includes(p.id)).sort(opNaam);
-        $("#formPloegen .chips").replaceChildren(...(keuzes.length
-            ? keuzes.map(p => h("label.vink", null, h("input", { type: "checkbox", name: "ploeg", value: p.id, checked: gekozen.includes(p.id) }), h("span", null, p.naam)))
-            : [h("p.hint", null, "Er is nu geen ploeg beschikbaar.")]));
     }
+    dienstenZelf = !!(m && m.diensten && m.diensten.length);
+    zetDiensten(m ? Bord.dienstenVan(m) : Bord.dienstenVoor(""));
+    tekenFormPloegen(ploegIds || []);
     plekHint();
     $("#meldingVenster").showModal();
     form.titel.focus();
 }
+
+/* De diensten volgen de titel, tot de TO ze zelf aanvinkt */
+let dienstenZelf = false;
+const aangevinkt = naam => [...form.querySelectorAll("[name=" + naam + "]:checked")].map(i => i.value);
+
+function zetDiensten(diensten){
+    form.querySelectorAll("[name=dienst]").forEach(i => { i.checked = diensten.includes(i.value); });
+}
+function titelGewijzigd(){
+    if(dienstenZelf) return;
+    zetDiensten(Bord.dienstenVoor(form.titel.value));
+    tekenFormPloegen(aangevinkt("ploeg"));
+}
+
+/* Enkel ploegen van de gekozen diensten, en wie al aangevinkt was */
+function tekenFormPloegen(gekozen){
+    const passend = Bord.voorstel(bord, aangevinkt("dienst"));
+    const keuzes = [...bord.ploegen.filter(p => gekozen.includes(p.id)), ...passend.filter(p => !gekozen.includes(p.id))];
+    $("#formPloegen .chips").replaceChildren(...(keuzes.length
+        ? keuzes.map(p => h("label.vink", null,
+            h("input", { type: "checkbox", name: "ploeg", value: p.id, checked: gekozen.includes(p.id) }),
+            h("span", { title: "Had " + aantalMeldingen(Bord.telling(bord, p.naam)) }, p.naam, h("i", null, String(Bord.telling(bord, p.naam))))))
+        : [h("p.hint", null, "Er is nu geen passende ploeg beschikbaar.")]));
+}
+
+$("#formDiensten .chips").append(...Bord.DIENSTEN.map(d => h("label.vink", null,
+    h("input", { type: "checkbox", name: "dienst", value: d, onchange: () => { dienstenZelf = true; tekenFormPloegen(aangevinkt("ploeg")); } }),
+    h("span", null, d))));
+form.titel.addEventListener("input", titelGewijzigd);
 
 function plekHint(){
     const t = form.plek.value.trim();
@@ -427,15 +632,17 @@ function plekHint(){
 
 form.plek.addEventListener("input", plekHint);
 form.addEventListener("submit", () => {
-    const g = { titel: form.titel.value, plek: form.plek.value, info: form.info.value, prio: +form.prio.value };
+    const g = { titel: form.titel.value, plek: form.plek.value, info: form.info.value, prio: +form.prio.value,
+        diensten: dienstenZelf ? aangevinkt("dienst") : [] };
     if(bewerkt){ doe(b => Bord.wijzigMelding(b, bewerkt, g)); return; }
-    g.ploegen = [...form.querySelectorAll("[name=ploeg]:checked")].map(i => i.value);
+    g.ploegen = aangevinkt("ploeg");
     doe(b => Bord.maakMelding(b, g));
 });
 
 $("#sjablonen").append(...Bord.SJABLONEN.map(([titel, prio]) => h("button", { type: "button", onclick: () => {
     form.titel.value = titel;
     form.prio.value = String(prio);
+    titelGewijzigd();
     form.plek.focus();
 } }, titel)));
 
@@ -461,12 +668,16 @@ sluitForm.addEventListener("submit", () => {
     toast(Bord.kort(m) + " afgesloten", true);
 });
 
-function tekenLog(){
-    $("#log").replaceChildren(...(bord.log.length
-        ? bord.log.map(l => h("li.log-" + l.soort, null, h("time", null, Bord.uur(l.t)), l.tekst))
-        : [h("li", null, "Nog niets gebeurd in deze dienst.")]));
+let vraagActie = null;
+function vraag(titel, tekst, knop, actie){
+    const f = $("#vraagForm");
+    f.querySelector("h2").textContent = titel;
+    f.querySelector("p").textContent = tekst;
+    f.querySelector("[type=submit]").textContent = knop;
+    vraagActie = () => { doe(actie); toast("Klaar: " + knop.toLowerCase(), true); };
+    $("#vraagVenster").showModal();
 }
-function openLog(){ sluitMenu(); tekenLog(); $("#logVenster").showModal(); }
+$("#vraagForm").addEventListener("submit", () => vraagActie());
 
 $("#verslagKnop").onclick = async () => {
     let tekst = "Gekopieerd";
@@ -474,12 +685,6 @@ $("#verslagKnop").onclick = async () => {
     $("#verslagKnop").textContent = tekst;
     setTimeout(() => { $("#verslagKnop").textContent = "Verslag kopiëren"; }, 2000);
 };
-$("#dienstKnop").onclick = () => $("#dienstVenster").showModal();
-$("#dienstForm").addEventListener("submit", () => {
-    $("#logVenster").close();
-    doe(Bord.nieuweDienst);
-    toast("Nieuwe dienst gestart", true);
-});
 
 document.querySelectorAll("[data-sluit]").forEach(k => { k.onclick = () => k.closest("dialog").close(); });
 
@@ -521,7 +726,9 @@ $("#inmeldForm").addEventListener("submit", e => {
 $("#zoek").addEventListener("input", tekenPloegen);
 $("#nieuwKnop").onclick = () => openMelding(null);
 $("#undoKnop").onclick = ongedaan;
-$("#logKnop").onclick = openLog;
+$("#ladeKnop").onclick = () => $("#lade").hidden ? openLade() : sluitLade();
+document.addEventListener("fullscreenchange", tekenLade);
+$("#allePins").onclick = toonAlles;
 $("#kaartKnop").onclick = () => { voorkeur.kaart = !voorkeur.kaart; bewaarVoorkeur(); stopPlaatsen(); tekenBalk(); };
 $("#kaartHint button").onclick = stopPlaatsen;
 document.querySelectorAll(".tabs button").forEach(b => { b.onclick = () => b.dataset.tab === "kaart" ? toonKaart() : zetTab(b.dataset.tab); });
@@ -533,19 +740,25 @@ dropDoel($("#meldingenKop"), pid => { teken(); openMelding(null, [pid]); });
 
 document.addEventListener("pointerdown", e => {
     if(!$("#menu").hidden && !e.target.closest("#menu")) sluitMenu();
+    if(!$("#lade").hidden && !e.target.closest("#lade, #ladeKnop, dialog, #toast")) sluitLade();
 });
 
 document.addEventListener("keydown", e => {
 
-    if(e.key === "Escape"){ sluitMenu(); stopPlaatsen(); return; }
+    if(e.key === "Escape"){
+        if(!document.querySelector("dialog[open]")) sluitLade();
+        sluitMenu();
+        stopPlaatsen();
+        return;
+    }
     if(document.querySelector("dialog[open]") || e.target.matches("input, textarea")) return;
 
     if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z"){ e.preventDefault(); sluitMenu(); ongedaan(); return; }
     if(e.ctrlKey || e.metaKey || e.altKey) return;
 
     const acties = {
-        n: () => openMelding(null), k: () => $("#kaartKnop").click(), l: openLog,
-        i: () => { zetTab("ploegen"); $("#inmeld").focus(); }, "/": () => { zetTab("ploegen"); $("#zoek").focus(); }
+        n: () => openMelding(null), k: () => $("#kaartKnop").click(), l: () => openLade("ladeLog"), b: () => openLade("ladeBeheer"), a: toonAlles,
+        i: () => openLade("ladePloeg"), "/": () => { zetTab("ploegen"); $("#zoek").focus(); }
     };
     const actie = acties[e.key.toLowerCase()];
     if(actie){ e.preventDefault(); sluitMenu(); actie(); }
@@ -566,6 +779,12 @@ function tik(){
 
 /* ---------- Start ---------- */
 
+Indeling.start({
+    stand: voorkeur.indeling,
+    zichtbaar: id => id !== "kaart" || voorkeur.kaart,
+    gewijzigd: stand => { voorkeur.indeling = stand; bewaarVoorkeur(); tekenLade(); }
+});
+pasThemaToe();
 Kaart.start({ bijPin: toonMelding });
 teken();
 tik();

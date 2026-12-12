@@ -17,9 +17,16 @@ Belangrijke puntjes waar je doorheen het project rekening mee moet houden:
 - `js/roepnummers.js`: radionaam naar roepnummer, speler en kenmerken (overgenomen uit TO-MINICAD).
 - `js/bord.js`: alle regels van het bord, zonder scherm. Elke wijziging van het bord hoort hier, met een test in `test/`.
 - `js/app.js`: het scherm. Acties van de TO lopen via `doe(...)`, dat regelt bewaren en ongedaan maken.
+- `js/indeling.js`: de vensters verslepen en van grootte veranderen (een boom van verdelingen, zoals in TO-MINICAD).
 - `js/kaart.js`, `js/radio.js`, `js/postcodes.js`: kaart met pins, radiolijst ophalen, plek per postcode.
-- Kleuren staan bovenaan in `stijl.css`. Elke ploegstatus heeft één kleur.
+- Het menu rechts (`#lade`): Logboek, Manueel ploeg toevoegen en Beheer, naar het voorbeeld van TO-MINICAD. Nieuwe instellingen horen onder Beheer, niet in de bovenbalk.
+- De kaart vult altijd haar venster, zonder leeg vlak ernaast. Enkel Hele kaart en Alle meldingen mogen verder uitzoomen.
+- Kleuren staan bovenaan in `stijl.css`, met de lichte weergave eronder. Elke ploegstatus heeft één kleur.
 - Namen van de radio zijn tekst van buitenaf: altijd via `h(...)` tonen, nooit met `innerHTML`.
 - Testen: `npm test`. Lokaal bekijken: `npm start`.
+
+Statussen: enkel Beschikbaar (groen), Niet beschikbaar (rood), Pauze (paars) en Transport (blauw). Een ploeg op een melding is automatisch niet beschikbaar. Transport blijft aan de melding gekoppeld (de ploeg vervoert meestal iemand van die melding). Bij het afsluiten wordt iedereen op de melding terug beschikbaar, ook wie op Transport staat. Pauze haalt een ploeg van haar melding en blijft pauze.
+
+Teller: `bord.tellingen` telt per roepnummer het aantal meldingen van de dienst (dezelfde melding telt één keer, de TO kan het aanpassen). Voorstellen: `Bord.voorstel` geeft enkel beschikbare ploegen van de diensten die bij de melding horen, minste meldingen eerst. Welke dienst bij welke titel hoort, staat in `DIENST_WOORDEN` in `bord.js`. Geen "onderweg" of "ter plaatse": dat volgt de dispatching en vraagt te veel van een TO.
 
 Bewust weggelaten uit de oude apps om het simpel te houden: events, eigen statussen, indelingen, chat, koppels, tekenen op de kaart, burgers op het bord. Eerst overleggen voor zoiets terugkomt.

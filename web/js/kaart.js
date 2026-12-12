@@ -8,7 +8,9 @@ const B = 1000, H = 1500;          /* basismaat van de kaart (verhouding 2:3) */
 const MAX = 8;
 
 let vak, beeld, laag, s = 0, x = 0, y = 0;
-let heel = true;                   /* hele kaart in beeld? Dan blijft dat zo bij een andere grootte */
+/* "vol" = vult het venster, "heel" = hele kaart, "pins" = alle pins, "" = zelf gekozen.
+   Blijft gelden als het venster een andere grootte krijgt. */
+let stand = "vol";
 let pins = [], bijPin = null, plaatsen = null;
 
 /* Plek van een postcode of knooppunt, of null */
@@ -18,41 +20,71 @@ function zoekPlek(plek){
     return Object.prototype.hasOwnProperty.call(lijst, t) ? lijst[t] : null;
 }
 
-const minimum = () => Math.min(vak.clientWidth / B, vak.clientHeight / H);
+/* heel = de hele kaart past in het venster, vol = ze vult het venster zonder lege randen */
+const heel = () => Math.min(vak.clientWidth / B, vak.clientHeight / H);
+const vol = () => Math.max(vak.clientWidth / B, vak.clientHeight / H);
+
+/* Binnen de randen houden; is de kaart smaller dan het venster, dan in het midden */
+const binnen = (pos, maat, ruimte) => maat <= ruimte ? (ruimte - maat) / 2 : Math.min(0, Math.max(ruimte - maat, pos));
 
 function teken(){
     const w = vak.clientWidth, h = vak.clientHeight;
     if(!w || !h) return;
-    s = Math.min(MAX, Math.max(minimum(), s));
-    heel = s <= minimum() * 1.01;
-    /* Het midden van het vak blijft altijd op de kaart */
-    x = Math.min(w / 2, Math.max(w / 2 - B * s, x));
-    y = Math.min(h / 2, Math.max(h / 2 - H * s, y));
+    /* Enkel "heel" en "pins" mogen lege randen geven */
+    s = Math.min(MAX, Math.max(stand === "heel" || stand === "pins" ? heel() : vol(), s));
+    x = binnen(x, B * s, w);
+    y = binnen(y, H * s, h);
     beeld.style.transform = `translate(${x}px, ${y}px) scale(${s})`;
     for(const p of pins) p.knop.style.transform = `translate(${x + p.x * B * s}px, ${y + p.y * H * s}px)`;
 }
 
-function alles(){
-    s = minimum();
+function vullen(){
+    stand = "vol";
+    s = vol();
     x = (vak.clientWidth - B * s) / 2;
-    y = (vak.clientHeight - H * s) / 2;
+    y = vak.clientHeight / 2 - H * s * .58;      /* iets onder het midden: daar ligt de stad */
+    teken();
+}
+
+function alles(){
+    stand = "heel";
+    s = heel();
     teken();
 }
 
 function zoom(factor, px, py){
     if(px === undefined){ px = vak.clientWidth / 2; py = vak.clientHeight / 2; }
     const oud = s;
-    s = Math.min(MAX, Math.max(minimum(), s * factor));
+    /* Uitzoomen stopt zodra de kaart het venster net vult */
+    s = Math.min(MAX, Math.max(Math.min(oud, vol()), s * factor));
+    if(s >= vol()) stand = "";
     x = px - (px - x) * s / oud;
     y = py - (py - y) * s / oud;
     teken();
 }
 
 function naar(pos){
+    stand = "";
     s = Math.max(s, 2.2);
     x = vak.clientWidth / 2 - pos.x * B * s;
     y = vak.clientHeight / 2 - pos.y * H * s;
     teken();
+}
+
+/* Alle pins samen in beeld. Geeft false als er geen pins zijn. */
+function allePins(){
+    if(!pins.length) return false;
+    const xs = pins.map(p => p.x * B), ys = pins.map(p => p.y * H);
+    const x1 = Math.min(...xs), x2 = Math.max(...xs), y1 = Math.min(...ys), y2 = Math.max(...ys);
+    const w = vak.clientWidth, h = vak.clientHeight;
+    /* 55 px ruimte rondom: een pin steekt 36 px boven zijn punt uit */
+    s = Math.min(2.5, (w - 110) / Math.max(1, x2 - x1), (h - 110) / Math.max(1, y2 - y1));
+    s = Math.max(heel(), s);
+    stand = "pins";
+    x = w / 2 - (x1 + x2) / 2 * s;
+    y = h / 2 - (y1 + y2) / 2 * s + 15;
+    teken();
+    return true;
 }
 
 /* lijst: [{ id, nr, prio, x, y, tekst }] */
@@ -103,6 +135,7 @@ function start(opties){
         const dx = e.clientX - sleep.x, dy = e.clientY - sleep.y;
         if(Math.hypot(dx, dy) > 4) sleep.ver = true;
         if(!sleep.ver) return;
+        if(s >= vol()) stand = "";
         x = sleep.x0 + dx;
         y = sleep.y0 + dy;
         teken();
@@ -121,11 +154,25 @@ function start(opties){
         k.onclick = () => +k.dataset.zoom ? zoom(+k.dataset.zoom) : alles();
     });
 
+    /* Andere grootte: wat in het midden stond, blijft in het midden */
+    let breed = 0, hoog = 0;
     new ResizeObserver(() => {
-        if(!vak.clientWidth || !vak.clientHeight) return;
-        if(heel || !s) alles(); else teken();
+        const w = vak.clientWidth, h = vak.clientHeight;
+        if(!w || !h) return;
+        if(stand === "vol") vullen();
+        else if(stand === "heel") alles();
+        else if(stand !== "pins" || !allePins()){
+            const oud = s;
+            stand = "";
+            s = Math.max(vol(), s);
+            x = w / 2 - (breed / 2 - x) * s / oud;
+            y = h / 2 - (hoog / 2 - y) * s / oud;
+            teken();
+        }
+        breed = w;
+        hoog = h;
     }).observe(vak);
 }
 
-window.Kaart = { start, zetPins, naar, kiesPlek, zoekPlek };
+window.Kaart = { start, zetPins, allePins, naar, kiesPlek, zoekPlek };
 })();

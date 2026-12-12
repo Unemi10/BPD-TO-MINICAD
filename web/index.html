@@ -18,8 +18,9 @@
         <button id="radioKnop" class="radio" type="button" title="Radio aan of uit"><i></i><span></span></button>
         <button id="undoKnop" type="button" title="Ongedaan maken (Ctrl+Z)">Ongedaan maken</button>
         <button id="kaartKnop" type="button" title="Kaart tonen of verbergen (K)">Kaart</button>
-        <button id="logKnop" type="button" title="Logboek en verslag (L)">Logboek</button>
         <time id="klok"></time>
+        <button id="ladeKnop" type="button" aria-expanded="false" aria-controls="lade" title="Logboek, ploeg toevoegen en beheer">
+            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Menu</button>
     </div>
 </header>
 
@@ -30,32 +31,52 @@
 </nav>
 
 <main id="scherm">
-    <section class="vak vakPloegen" aria-label="Ploegen">
-        <form id="inmeldForm" class="inmeld">
-            <input id="inmeld" autocomplete="off" spellcheck="false" aria-label="Ploegen inmelden" placeholder="Ploeg inmelden, bv. SANTO-12, WYCAN-3">
-            <button type="submit">Inmelden</button>
-            <input id="zoek" type="search" autocomplete="off" aria-label="Zoek ploeg" placeholder="Zoek ploeg">
-        </form>
+    <section class="vak vakPloegen" data-venster="ploegen" aria-label="Ploegen">
+        <div class="vakKop"><button type="button" class="greep" title="Venster Ploegen verslepen" aria-label="Venster Ploegen verslepen"></button><h2>Ploegen</h2><input id="zoek" type="search" autocomplete="off" aria-label="Zoek ploeg" placeholder="Zoek ploeg"></div>
         <div id="ploegen" class="rol"></div>
     </section>
 
-    <section class="vak vakKaart" id="kaartVak" aria-label="Kaart">
+    <section class="vak vakKaart" data-venster="kaart" aria-label="Kaart">
         <div id="kaart">
             <img id="kaartBeeld" src="img/kaart.jpg" alt="Kaart met postcodes" draggable="false">
             <div id="pins"></div>
         </div>
+        <button type="button" class="greep" title="Venster Kaart verslepen" aria-label="Venster Kaart verslepen"></button>
         <div class="kaartHint" id="kaartHint" hidden><span></span><button type="button">Annuleren</button></div>
         <div class="kaartKnoppen">
             <button type="button" data-zoom="1.5" aria-label="Inzoomen">+</button>
             <button type="button" data-zoom="0.667" aria-label="Uitzoomen">−</button>
             <button type="button" data-zoom="0">Hele kaart</button>
+            <button type="button" id="allePins" title="Alle open meldingen in beeld (A)">Alle meldingen</button>
         </div>
     </section>
 
-    <section class="vak vakMeldingen" aria-label="Meldingen">
-        <div class="vakKop" id="meldingenKop"><h2>Meldingen</h2><span class="dropTekst">Laat hier los voor een nieuwe melding</span><button id="nieuwKnop" class="hoofd" type="button" title="Nieuwe melding (N)">Nieuwe melding</button></div>
+    <section class="vak vakMeldingen" data-venster="meldingen" aria-label="Meldingen">
+        <div class="vakKop" id="meldingenKop"><button type="button" class="greep" title="Venster Meldingen verslepen" aria-label="Venster Meldingen verslepen"></button><h2>Meldingen</h2><span class="dropTekst">Laat hier los voor een nieuwe melding</span><button id="nieuwKnop" class="hoofd" type="button" title="Nieuwe melding (N)">Nieuwe melding</button></div>
         <div id="meldingen" class="rol"></div>
     </section>
+
+    <aside id="lade" class="lade rol" aria-label="Menu" hidden>
+        <details name="lade" id="ladeLog">
+            <summary>Logboek <span id="logAantal"></span></summary>
+            <div class="ladeInhoud">
+                <button type="button" id="verslagKnop" class="breed">Verslag kopiëren</button>
+                <ol id="log"></ol>
+            </div>
+        </details>
+        <details name="lade" id="ladePloeg">
+            <summary>Manueel ploeg toevoegen</summary>
+            <form class="ladeInhoud" id="inmeldForm">
+                <label>Roepnummer<input id="inmeld" autocomplete="off" spellcheck="false" placeholder="bv. SANTO-12 | Tom"></label>
+                <p class="hint">Meerdere ploegen tegelijk? Zet er een komma tussen.</p>
+                <button type="submit" class="hoofd">Toevoegen</button>
+            </form>
+        </details>
+        <details name="lade" id="ladeBeheer">
+            <summary>Beheer</summary>
+            <div class="ladeInhoud" id="beheer"></div>
+        </details>
+    </aside>
 </main>
 
 <dialog id="meldingVenster">
@@ -73,7 +94,8 @@
         </div>
         <p class="hint" id="plekHint"></p>
         <label>Extra info<textarea name="info" rows="2" maxlength="500" placeholder="Signalement, nummerplaat, richting…"></textarea></label>
-        <fieldset id="formPloegen"><legend>Ploegen sturen</legend><div class="chips"></div></fieldset>
+        <fieldset id="formDiensten"><legend>Voor welke dienst</legend><div class="chips"></div></fieldset>
+        <fieldset id="formPloegen"><legend>Ploegen sturen</legend><p class="hint">Wie het minste meldingen had, staat eerst.</p><div class="chips"></div></fieldset>
         <div class="knoppen"><button type="button" data-sluit>Annuleren</button><button class="hoofd" type="submit"></button></div>
     </form>
 </dialog>
@@ -88,20 +110,15 @@
     </form>
 </dialog>
 
-<dialog id="logVenster" class="lade">
-    <div class="vakKop"><h2>Logboek</h2><button type="button" data-sluit>Sluiten</button></div>
-    <div class="knoppen links"><button type="button" id="verslagKnop" class="hoofd">Verslag kopiëren</button><button type="button" id="dienstKnop">Nieuwe dienst</button></div>
-    <ol id="log" class="rol"></ol>
-</dialog>
-
-<dialog id="dienstVenster">
-    <form method="dialog" id="dienstForm">
-        <h2>Nieuwe dienst starten?</h2>
-        <p>Alle meldingen, notities en het logboek worden gewist. Ploegen op de radio blijven staan. Kopieer eerst je verslag als je het nog nodig hebt.</p>
-        <div class="knoppen"><button type="button" data-sluit>Annuleren</button><button class="hoofd" type="submit">Nieuwe dienst starten</button></div>
+<dialog id="vraagVenster">
+    <form method="dialog" id="vraagForm">
+        <h2></h2>
+        <p></p>
+        <div class="knoppen"><button type="button" data-sluit>Annuleren</button><button class="gevaar" type="submit"></button></div>
     </form>
 </dialog>
 
+<div id="vensterLicht" hidden></div>
 <div id="menu" class="menu" hidden></div>
 <div id="toast" role="status" hidden></div>
 
@@ -110,6 +127,7 @@
 <script src="js/bord.js"></script>
 <script src="js/radio.js"></script>
 <script src="js/kaart.js"></script>
+<script src="js/indeling.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

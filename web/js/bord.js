@@ -11,20 +11,29 @@ const R = (typeof module !== "undefined" ? require("./roepnummers.js") : window)
 
 const DIENSTEN = ["Politie", "Ambulance", "Brandweer", "Depannage"];
 
+/* Bewust maar vier: onderweg en ter plaatse volgt de dispatching, niet de TO */
 const STATUS = {
-    vrij:       "Beschikbaar",
-    onderweg:   "Onderweg",
-    terplaatse: "Ter plaatse",
-    nb:         "Niet beschikbaar"
+    vrij:      "Beschikbaar",
+    nb:        "Niet beschikbaar",
+    pauze:     "Pauze",
+    transport: "Transport"
 };
-
-const REDENEN = ["Pauze", "Transport", "Cellenblok", "PV schrijven", "Op het bureau"];
 
 /* Snelkeuzes bij een nieuwe melding: [titel, prioriteit] */
 const SJABLONEN = [
     ["Overval", 1], ["Achtervolging", 1], ["Schoten gehoord", 1], ["Vechtpartij", 1],
     ["Verkeersongeval", 2], ["Inbraak", 2], ["Winkeldiefstal", 2], ["Medische melding", 1],
     ["Brand", 1], ["Verdachte toestand", 3], ["Geluidsoverlast", 3], ["Verkeerscontrole", 3]
+];
+
+/* Welke diensten horen bij een melding? Elk woord telt overal in de titel.
+   Past er niets, dan is het voor de politie. De TO kan het altijd aanpassen. */
+const DIENST_WOORDEN = [
+    { diensten: ["Politie", "Ambulance"], woorden: /ongeval|aanrijding|botsing/i },
+    { diensten: ["Politie"],   woorden: /overval|diefstal|\bdief|inbraak|schoten|\bschot|schiet|steekpartij|vecht|achtervolging|verdacht|overlast|controle|gijzel|agressie|moord|wapen|drugs|vandalisme|politie/i },
+    { diensten: ["Ambulance"], woorden: /medisch|gewond|ambulance|reanimatie|onwel|bewusteloos|slachtoffer|\bziek\b|overdosis|letsel|bevalling/i },
+    { diensten: ["Brandweer"], woorden: /brand(?!stof)|\bvuur\b|\brook\b|rookontwikkeling|ontploffing|explosie|gaslek|gasgeur|bekneld/i },
+    { diensten: ["Depannage"], woorden: /takel|\bpech|\bpanne\b|depannage|wegslepen|berging/i }
 ];
 
 const AFLOPEN = ["Aanhouding", "PV opgesteld", "Boete", "Verwittiging", "Niets aangetroffen"];
@@ -48,7 +57,7 @@ const GESLOTEN_MAX = 200;
 /* ---------- Basis ---------- */
 
 function nieuwBord(){
-    return { versie: 1, volgnr: 0, start: Date.now(), ploegen: [], meldingen: [], log: [] };
+    return { versie: 2, volgnr: 0, start: Date.now(), ploegen: [], meldingen: [], log: [], tellingen: {} };
 }
 
 /* Herstelt een bewaard bord; een onleesbaar bord geeft null */
@@ -56,8 +65,28 @@ function lees(tekst){
     try{
         const b = JSON.parse(tekst);
         if(!b || !Array.isArray(b.ploegen) || !Array.isArray(b.meldingen)) return null;
-        return Object.assign(nieuwBord(), b);
+        return zetOm(Object.assign(nieuwBord(), { tellingen: null }, b));
     }catch(e){ return null; }
+}
+
+/* Een bord uit versie 1 (met onderweg, ter plaatse en redenen) blijft bruikbaar */
+function zetOm(b){
+    b.ploegen.forEach(p => {
+        if(p.reden){
+            if(p.reden === "Pauze") p.status = "pauze";
+            else if(p.reden === "Transport") p.status = "transport";
+            else if(!p.notitie) p.notitie = p.reden;
+        }
+        delete p.reden;
+        if(!STATUS[p.status]) p.status = p.meldingId ? "nb" : "vrij";
+    });
+    /* Borden van voor de teller: tellen wat er al gebeurd is */
+    if(!b.tellingen){
+        b.tellingen = {};
+        b.meldingen.forEach(m => (m.betrokken || []).forEach(naam => zetTelling(b, naam, telling(b, naam) + 1)));
+    }
+    b.versie = 2;
+    return b;
 }
 
 function id(){
@@ -91,7 +120,7 @@ function maakPloeg(naam, extra){
         id: id(), naam: naam,
         dienst: R.dienstVoor(naam, R.STANDAARD_DIENST),
         spelers: [], tags: [],
-        status: "vrij", sinds: Date.now(), reden: "", notitie: "",
+        status: "vrij", sinds: Date.now(), notitie: "",
         meldingId: null, radio: false, radioWeg: false
     }, extra || {});
 }
@@ -139,27 +168,33 @@ function maakLos(bord, p){
     if(m) log(bord, "melding", p.naam + " vertrekt van " + kort(m));
 }
 
-function zetStatus(bord, pid, status, reden){
+/* Beschikbaar en pauze halen een ploeg van haar melding. Bij transport blijft
+   ze eraan hangen: ze vervoert meestal iemand van die melding. */
+function zetStatus(bord, pid, status){
 
     const p = ploeg(bord, pid);
-    if(!p || !STATUS[status]) return;
+    if(!p || !STATUS[status] || p.status === status) return;
 
-    /* Onderweg en ter plaatse bestaan enkel op een melding */
-    const opMelding = status === "onderweg" || status === "terplaatse";
-    if(opMelding && !p.meldingId) return;
-    if(p.status === status && p.reden === (reden || "")) return;
-
-    if(!opMelding) maakLos(bord, p);
+    if(status === "vrij" || status === "pauze") maakLos(bord, p);
 
     p.status = status;
-    p.reden = status === "nb" ? (reden || "") : "";
     p.sinds = Date.now();
 
     const m = p.meldingId && melding(bord, p.meldingId);
-    log(bord, "ploeg", p.naam + ": " + STATUS[status].toLowerCase() +
-        (p.reden ? " (" + p.reden + ")" : "") + (m ? " bij " + kort(m) : ""));
+    log(bord, "ploeg", p.naam + ": " + STATUS[status].toLowerCase() + (m ? " bij " + kort(m) : ""));
 }
 
+/* Hoeveel meldingen had deze ploeg al? Staat per roepnummer op het bord en niet
+   bij de ploeg, zodat het blijft kloppen als ze even van de radio gaat. */
+function telling(bord, naam){
+    return Object.prototype.hasOwnProperty.call(bord.tellingen, naam) ? bord.tellingen[naam] : 0;
+}
+function zetTelling(bord, naam, n){
+    n = Math.floor(Number(n));
+    if(n >= 0) bord.tellingen[naam] = Math.min(999, n);
+}
+
+/* Een ploeg op een melding is altijd meteen niet beschikbaar */
 function koppel(bord, pid, mid){
 
     const p = ploeg(bord, pid);
@@ -168,15 +203,34 @@ function koppel(bord, pid, mid){
 
     maakLos(bord, p);
     p.meldingId = mid;
-    p.status = "onderweg";
-    p.reden = "";
+    p.status = "nb";
     p.sinds = Date.now();
-    if(!m.betrokken.includes(p.naam)) m.betrokken.push(p.naam);
-    log(bord, "melding", p.naam + " onderweg naar " + kort(m));
+    /* Twee keer naar dezelfde melding telt maar één keer */
+    if(!m.betrokken.includes(p.naam)){
+        m.betrokken.push(p.naam);
+        zetTelling(bord, p.naam, telling(bord, p.naam) + 1);
+    }
+    log(bord, "melding", p.naam + " naar " + kort(m));
 }
 
 
 /* ---------- Meldingen ---------- */
+
+/* "Verkeersongeval" → ["Politie", "Ambulance"] */
+function dienstenVoor(titel){
+    const nodig = DIENST_WOORDEN.filter(d => d.woorden.test(titel)).flatMap(d => d.diensten);
+    return nodig.length ? DIENSTEN.filter(d => nodig.includes(d)) : ["Politie"];
+}
+
+const dienstenVan = (m) => m.diensten && m.diensten.length ? m.diensten : dienstenVoor(m.titel);
+
+/* Beschikbare ploegen van deze diensten: wie het minste meldingen had eerst,
+   bij gelijke stand wie het langst beschikbaar is */
+function voorstel(bord, diensten){
+    return bord.ploegen
+        .filter(p => p.status === "vrij" && !p.radioWeg && diensten.includes(p.dienst))
+        .sort((a, b) => telling(bord, a.naam) - telling(bord, b.naam) || a.sinds - b.sinds);
+}
 
 function maakMelding(bord, g){
 
@@ -186,6 +240,7 @@ function maakMelding(bord, g){
         plek: String(g.plek || "").trim(),
         prio: [1, 2, 3].includes(g.prio) ? g.prio : 2,
         info: String(g.info || "").trim(),
+        diensten: g.diensten || [],      /* leeg = volgt uit de titel */
         pos: null, start: Date.now(), eind: null,
         afloop: "", betrokken: [], notities: []
     };
@@ -210,6 +265,7 @@ function wijzigMelding(bord, mid, g){
     m.plek = plek;
     m.prio = [1, 2, 3].includes(g.prio) ? g.prio : m.prio;
     m.info = String(g.info || "").trim();
+    if(g.diensten) m.diensten = g.diensten;
     log(bord, "melding", kort(m) + " aangepast");
 
     if(g.ploegen){
@@ -231,8 +287,10 @@ function sluit(bord, mid, afloop){
     const m = melding(bord, mid);
     if(!m || m.eind) return;
 
+    /* Iedereen terug beschikbaar, ook wie op transport staat. Pauze blijft pauze. */
     ploegenVan(bord, mid).forEach(p => {
         p.meldingId = null;
+        if(p.status === "pauze") return;
         p.status = "vrij";
         p.sinds = Date.now();
     });
@@ -253,17 +311,30 @@ function heropen(bord, mid){
     log(bord, "melding", kort(m) + " heropend");
 }
 
-/* Nieuwe dienst: meldingen en logboek leeg, ploegen op de radio blijven staan */
+/* Nieuwe dienst: meldingen, logboek en tellers leeg, nummering vanaf #1, ploegen blijven staan */
 function nieuweDienst(bord){
-    bord.ploegen = bord.ploegen.filter(p => p.radio && !p.radioWeg);
-    bord.ploegen.forEach(p => Object.assign(p, {
-        status: "vrij", reden: "", notitie: "", meldingId: null, sinds: Date.now()
-    }));
-    bord.meldingen = [];
+    wisMeldingen(bord);
+    bord.ploegen.forEach(p => Object.assign(p, { status: "vrij", notitie: "", sinds: Date.now() }));
     bord.log = [];
+    bord.tellingen = {};
     bord.volgnr = 0;
     bord.start = Date.now();
     log(bord, "dienst", "Nieuwe dienst gestart");
+}
+
+function wisMeldingen(bord){
+    open(bord).forEach(m => sluit(bord, m.id));
+    bord.meldingen = [];
+    log(bord, "dienst", "Alle meldingen verwijderd");
+}
+
+function wisPloegen(bord){
+    bord.ploegen = [];
+    log(bord, "dienst", "Alle ploegen verwijderd");
+}
+
+function wisLog(bord){
+    bord.log = [];
 }
 
 
@@ -367,10 +438,10 @@ function verslag(bord){
 
 
 uit.Bord = {
-    DIENSTEN, STATUS, REDENEN, SJABLONEN, AFLOPEN,
+    DIENSTEN, STATUS, SJABLONEN, AFLOPEN,
     nieuwBord, lees, ploeg, melding, ploegenVan, open, kort, plekTekst, uur,
-    inmelden, uitmelden, zetStatus, koppel,
-    maakMelding, wijzigMelding, notitie, sluit, heropen, nieuweDienst,
+    inmelden, uitmelden, zetStatus, koppel, telling, zetTelling, dienstenVoor, dienstenVan, voorstel,
+    maakMelding, wijzigMelding, notitie, sluit, heropen, nieuweDienst, wisMeldingen, wisPloegen, wisLog,
     syncRadio, verslag
 };
 

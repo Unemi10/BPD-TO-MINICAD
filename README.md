@@ -8,14 +8,21 @@ Dubbelklik op **`Start TO-MiniCAD.bat`**. De app opent in een eigen Edge-venster
 
 ## Zo werkt het
 
-- **Ploegen:** wie in Astrid of ICK 1, 2 of 3 op de radio zit, verschijnt vanzelf. Zelf inmelden kan ook: `SANTO-12, WYCAN-3 | Tom`.
+- **Ploegen:** wie in Astrid of ICK 1, 2 of 3 op de radio zit, verschijnt vanzelf. Zelf toevoegen kan ook via **Menu**: `SANTO-12, WYCAN-3 | Tom`.
 - **Melding:** klik op **Nieuwe melding**, kies of typ wat er is, vul de postcode of het knooppunt in en vink ploegen aan. De melding komt vanzelf op de kaart.
-- **Ploeg sturen:** sleep een ploeg op een melding, of klik op de ploeg. Ze staat eerst op *Onderweg*; klik op **Is ter plaatse** zodra ze er is.
+- **Ploeg sturen:** sleep een ploeg op een melding, of klik op de ploeg. Ze komt vanzelf op *Niet beschikbaar*.
+- **Status:** klik op een ploeg en kies Beschikbaar (groen), Niet beschikbaar (rood), Pauze (paars) of Transport (blauw). Pauze haalt een ploeg van haar melding; bij Transport blijft ze eraan gekoppeld. Sluit je de melding af, dan is iedereen op die melding terug Beschikbaar, ook wie op Transport stond. Pauze blijft Pauze.
+- **Teller:** het cijfer rechtsboven bij een ploeg telt haar meldingen van deze dienst. Klik erop om het zelf aan te passen. **Nieuwe dienst starten** zet alle tellers op 0.
+- **Voorgestelde ploegen:** elke melding stelt beschikbare ploegen voor van de juiste dienst, met wie het minste meldingen had eerst. De dienst volgt uit de titel (Brand = Brandweer, Medische melding = Ambulance). Klopt dat niet, vink dan bij de melding zelf de juiste dienst aan.
 - **Ploeg vrijgeven:** klik op × bij de melding, of sleep de ploeg terug naar het ploegenvak.
-- **Niet beschikbaar of notitie:** klik op de ploeg.
-- **Einde van de dienst:** **Logboek**, dan **Verslag kopiëren** (klaar voor Discord), dan **Nieuwe dienst**.
+- **Notitie bij een ploeg:** klik op de ploeg.
+- **Kaart:** **Alle meldingen** brengt alle open meldingen samen in beeld, **Hele kaart** toont het volledige eiland.
+- **Vensters:** versleep een venster met de greep (stippen) in zijn hoek: naar de rand van een ander venster om het ernaast te zetten, naar het midden om te wisselen. Sleep de ruimte ertussen om de grootte te wijzigen. Onder **Menu > Beheer** staan vaste opstellingen.
+- **Veel ploegen:** vanaf 24 ploegen worden de tegels vanzelf compact. Onder **Menu > Beheer** kan je dat uitzetten, of altijd compact kiezen.
+- **Menu** (rechtsboven): het logboek, zelf een ploeg toevoegen, en **Beheer** met de weergave (compact, licht, groeperen per roepnaam, spelersnamen, volledig scherm), een nieuwe dienst en opruimen.
+- **Einde van de dienst:** **Menu > Logboek > Verslag kopiëren** (klaar voor Discord), dan **Menu > Beheer > Nieuwe dienst starten**. De ploegen blijven staan.
 
-Sneltoetsen: `N` nieuwe melding, `I` inmelden, `/` zoeken, `K` kaart, `L` logboek, `Ctrl+Z` ongedaan maken.
+Sneltoetsen: `N` nieuwe melding, `I` ploeg toevoegen, `/` zoeken, `K` kaart, `A` alle meldingen op de kaart, `L` logboek, `B` beheer, `Ctrl+Z` ongedaan maken.
 
 Het bord wordt bewaard in je eigen browser. Twee TO's zien elkaars bord nog **niet**.
 
