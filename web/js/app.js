@@ -41,6 +41,17 @@ function h(soort, props, ...kinderen){
     return e;
 }
 
+/* Een icoon uit de lijst bovenaan in index.html */
+function icoon(naam){
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    use.setAttribute("href", "#i-" + naam);
+    svg.setAttribute("class", "ic");
+    svg.setAttribute("aria-hidden", "true");
+    svg.append(use);
+    return svg;
+}
+
 function duur(sinds){
     const sec = Math.max(0, Math.floor((Date.now() - sinds) / 1000));
     const u = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60;
@@ -312,16 +323,26 @@ function tekenMeldingen(){
     const open = Bord.open(bord).sort((a, b) => a.prio - b.prio || b.nr - a.nr);
     const dicht = bord.meldingen.filter(m => m.eind).sort((a, b) => b.eind - a.eind);
 
+    /* Breed venster: om de beurt over de kolommen verdeeld, zodat de volgorde van
+       links naar rechts blijft kloppen en er geen gaten vallen */
+    const n = Math.max(1, Math.min(kolommenNu = kolommen(), open.length));
+    const rijen = Array.from({ length: n }, () => h("div.meldingKolom"));
+    open.forEach((m, i) => rijen[i % n].append(meldingKaart(m)));
+
     $("#meldingen").replaceChildren(
-        ...open.map(meldingKaart),
-        open.length ? "" : h("p.leeg", null, "Geen open meldingen. Maak er een met de knop hierboven of met de toets N."),
+        open.length ? h("div.meldingKolommen", null, rijen) : h("p.leeg", null, "Geen open meldingen. Maak er een met de knop hierboven of met de toets N."),
         dicht.length ? h("details.gesloten", { open: geslotenOpen, ontoggle: e => { geslotenOpen = e.target.open; } },
             h("summary", null, "Afgesloten (" + dicht.length + ")"),
-            dicht.map(m => h("div.geslotenRij", null,
+            h("div.geslotenLijst", null, dicht.map(m => h("div.geslotenRij", null,
                 h("div", null, h("b", null, Bord.kort(m)),
                     h("span", null, [Bord.uur(m.start) + " tot " + Bord.uur(m.eind), m.betrokken.join(", "), Bord.burgersVan(m).length && "Burgers: " + m.burgers.join(", "), m.afloop].filter(Boolean).join(" · "))),
-                h("button", { type: "button", onclick: () => doe(b => Bord.heropen(b, m.id)) }, "Heropenen")))) : "");
+                h("button.icoonKnop", { type: "button", title: "Heropenen", "aria-label": Bord.kort(m) + " heropenen", onclick: () => doe(b => Bord.heropen(b, m.id)) }, icoon("heropen")))))) : "");
 }
+
+/* Hoeveel meldingen passen er naast elkaar? */
+const MELDING_BREED = 310;
+let kolommenNu = 1;
+const kolommen = () => Math.max(1, Math.floor(($("#meldingen").clientWidth + 10) / (MELDING_BREED + 10)));
 
 const plaatsVan = m => m.pos || Kaart.zoekPlek(m.plek);
 
@@ -337,7 +358,7 @@ function meldingKaart(m){
             h("span.nr", null, "#" + m.nr),
             teller(m.start)),
         m.plek || plek ? h("p.plek", null, plek
-            ? h("button", { type: "button", title: "Toon op de kaart", onclick: () => toonOpKaart(plek) }, Bord.plekTekst(m.plek) || "Toon op de kaart")
+            ? h("button", { type: "button", title: "Toon op de kaart", onclick: () => toonOpKaart(plek) }, icoon("pin"), h("span", null, Bord.plekTekst(m.plek) || "Toon op de kaart"))
             : Bord.plekTekst(m.plek)) : null,
         m.info ? h("p.info", null, m.info) : null,
         h("div.ploegRijen", null,
@@ -345,11 +366,11 @@ function meldingKaart(m){
                 h("b", null, p.naam),
                 p.status === "transport" ? h("span", null, "Transport") : null, teller(p.sinds),
                 h("button.kruis", { type: "button", title: p.naam + " van deze melding halen", "aria-label": p.naam + " van deze melding halen",
-                    onclick: () => doe(b => Bord.haalAf(b, p.id)) }, "×"))),
-            h("button.ploegBij" + (ploegen.length ? "" : ".nodig"), { type: "button", onclick: e => kiesPloeg(m, e.currentTarget) },
+                    onclick: () => doe(b => Bord.haalAf(b, p.id)) }, icoon("kruis")))),
+            h("button.ploegBij" + (ploegen.length ? "" : ".nodig"), { type: "button", onclick: e => kiesPloeg(m, e.currentTarget) }, icoon("ploegbij"),
                 ploegen.length ? "Ploeg toevoegen" : "Nog geen ploeg. Ploeg toevoegen")),
         voorstelRij(m, ploegen),
-        Bord.burgersVan(m).length ? h("p.burgersBij", null, h("span", null, "Burgers: "), m.burgers.join(", ")) : null,
+        Bord.burgersVan(m).length ? h("p.burgersBij", { title: "Betrokken burgers" }, icoon("burgers"), h("span", null, m.burgers.join(", "))) : null,
         m.notities.length ? h("ul.notities", null, m.notities.map(n => h("li", null, h("time", null, Bord.uur(n.t)), n.tekst))) : null,
         h("input.notitieIn", {
             data: { houd: "notitie-" + m.id }, maxLength: 300, autocomplete: "off",
@@ -362,9 +383,9 @@ function meldingKaart(m){
             }
         }),
         h("footer", null,
-            h("button", { type: "button", onclick: () => plaatsOpKaart(m) }, plek ? "Pin verplaatsen" : "Zet op kaart"),
-            h("button", { type: "button", onclick: () => openMelding(m) }, "Bewerken"),
-            h("button", { type: "button", onclick: () => openSluit(m) }, "Afsluiten")));
+            plek ? pinKnop(m) : h("button", { type: "button", onclick: () => plaatsOpKaart(m) }, icoon("pin"), "Zet op kaart"),
+            h("button.icoonKnop", { type: "button", title: "Bewerken", "aria-label": Bord.kort(m) + " bewerken", onclick: () => openMelding(m) }, icoon("potlood")),
+            h("button", { type: "button", onclick: () => openSluit(m) }, icoon("vink"), "Afsluiten")));
 
     return dropDoel(kaart, pid => doe(b => Bord.koppel(b, pid, m.id)));
 }
@@ -466,6 +487,37 @@ function toonMelding(mid){
     e.classList.add("flikker");
 }
 
+/* Het slotje: enkel als het open staat, kan een pin van plaats veranderen.
+   Het wordt niet bewaard, dus na het openen van de app is het altijd dicht. */
+let slotOpen = false;
+
+function zetSlot(open){
+    slotOpen = open;
+    Kaart.zetLos(open);
+    stopPlaatsen();
+    const k = $("#slotKnop");
+    k.title = open ? "Pins staan los: versleep ze naar de juiste plek. Klik om te vergrendelen." : "Pins staan vast. Klik om ze te kunnen verplaatsen.";
+    k.setAttribute("aria-label", "Pins verplaatsen toestaan");
+    k.setAttribute("aria-pressed", String(open));
+    k.replaceChildren(icoon(open ? "open" : "dicht"));
+    teken();
+}
+
+function pinKnop(m){
+    const uitleg = slotOpen ? "Pin verplaatsen" : "Pin staat vast. Open eerst het slotje op de kaart.";
+    return h("button.icoonKnop" + (slotOpen ? "" : ".vast"), { type: "button", title: uitleg, "aria-label": uitleg,
+        onclick: () => slotOpen ? plaatsOpKaart(m) : toast(uitleg) }, icoon(slotOpen ? "verplaats" : "dicht"));
+}
+
+/* Verplaatsen vraagt altijd een bevestiging; bij annuleren springt de pin terug */
+function vraagPin(mid, pos){
+    const m = Bord.melding(bord, mid);
+    if(!m) return;
+    vraag("Pin verplaatsen?", Bord.kort(m) + " krijgt een nieuwe plek op de kaart. Dit geldt enkel voor deze melding: de postcodes zelf veranderen niet.",
+        "Pin verplaatsen", b => { const x = Bord.melding(b, mid); if(x) x.pos = pos; },
+        () => { pinsNu = ""; tekenKaart(); });
+}
+
 function stopPlaatsen(){
     Kaart.kiesPlek(null);
     $("#kaartHint").hidden = true;
@@ -477,7 +529,8 @@ function plaatsOpKaart(m){
     $("#kaartHint").hidden = false;
     Kaart.kiesPlek(pos => {
         stopPlaatsen();
-        doe(b => { const x = Bord.melding(b, m.id); if(x) x.pos = pos; });
+        if(plaatsVan(m)) vraagPin(m.id, pos);
+        else doe(b => { const x = Bord.melding(b, m.id); if(x) x.pos = pos; });
     });
 }
 
@@ -523,8 +576,8 @@ function tekenBurgers(){
             h("button.schakelaar", { type: "button", role: "switch", "aria-checked": String(x.aan), data: { burger: x.naam },
                 title: x.aan ? "Uitzetten" : "Aanzetten", "aria-label": x.naam + " beschikbaar",
                 onclick: () => doe(b => Bord.zetBurger(b, x.naam, !x.aan)) }, h("i")),
-            h("button.kruis", { type: "button", title: x.naam + " verwijderen", "aria-label": x.naam + " verwijderen",
-                onclick: () => { doe(b => Bord.burgerWeg(b, x.naam)); toast("Burger " + x.naam + " verwijderd", true); } }, "×"));
+            h("button.kruis", { type: "button", title: "Verwijderen", "aria-label": x.naam + " verwijderen",
+                onclick: () => { doe(b => Bord.burgerWeg(b, x.naam)); toast("Burger " + x.naam + " verwijderd", true); } }, icoon("vuilbak")));
     }) : [h("li.hint", null, "Nog geen burgers toegevoegd.")]));
     if(actief){
         const e = [...$("#burgers").querySelectorAll("[data-burger]")].find(k => k.dataset.burger === actief);
@@ -680,7 +733,7 @@ function tekenFormBurgers(gekozen){
         namen.length ? "" : h("p.hint", null, "Burgers voeg je toe via Menu > Burgers."));
 }
 
-$("#formDiensten .chips").append(...Bord.DIENSTEN.map(d => h("label.vink", null,
+$("#formDiensten .chips").append(...Bord.DIENSTEN.map(d => h("label.vink.dienst" + d, null,
     h("input", { type: "checkbox", name: "dienst", value: d, onchange: () => { dienstenZelf = true; tekenFormPloegen(aangevinkt("ploeg")); } }),
     h("span", null, d))));
 form.titel.addEventListener("input", titelGewijzigd);
@@ -730,22 +783,25 @@ sluitForm.addEventListener("submit", () => {
     toast(Bord.kort(m) + " afgesloten", true);
 });
 
-let vraagActie = null;
-function vraag(titel, tekst, knop, actie){
+/* na: wordt altijd uitgevoerd als het venster sluit, ook bij annuleren */
+let vraagActie = null, vraagNa = null;
+function vraag(titel, tekst, knop, actie, na){
     const f = $("#vraagForm");
     f.querySelector("h2").textContent = titel;
     f.querySelector("p").textContent = tekst;
     f.querySelector("[type=submit]").textContent = knop;
     vraagActie = () => { doe(actie); toast("Klaar: " + knop.toLowerCase(), true); };
+    vraagNa = na;
     $("#vraagVenster").showModal();
 }
 $("#vraagForm").addEventListener("submit", () => vraagActie());
+$("#vraagVenster").addEventListener("close", () => { if(vraagNa) vraagNa(); });
 
 $("#verslagKnop").onclick = async () => {
     let tekst = "Gekopieerd";
     try{ await navigator.clipboard.writeText(Bord.verslag(bord)); }catch(e){ tekst = "Kopiëren mislukt"; }
-    $("#verslagKnop").textContent = tekst;
-    setTimeout(() => { $("#verslagKnop").textContent = "Verslag kopiëren"; }, 2000);
+    $("#verslagKnop span").textContent = tekst;
+    setTimeout(() => { $("#verslagKnop span").textContent = "Verslag kopiëren"; }, 2000);
 };
 
 document.querySelectorAll("[data-sluit]").forEach(k => { k.onclick = () => k.closest("dialog").close(); });
@@ -797,6 +853,7 @@ $("#undoKnop").onclick = ongedaan;
 $("#ladeKnop").onclick = () => $("#lade").hidden ? openLade() : sluitLade();
 document.addEventListener("fullscreenchange", tekenLade);
 $("#allePins").onclick = toonAlles;
+$("#slotKnop").onclick = () => zetSlot(!slotOpen);
 $("#kaartKnop").onclick = () => { voorkeur.kaart = !voorkeur.kaart; bewaarVoorkeur(); stopPlaatsen(); tekenBalk(); };
 $("#kaartHint button").onclick = stopPlaatsen;
 document.querySelectorAll(".tabs button").forEach(b => { b.onclick = () => b.dataset.tab === "kaart" ? toonKaart() : zetTab(b.dataset.tab); });
@@ -855,8 +912,9 @@ Indeling.start({
     gewijzigd: stand => { voorkeur.indeling = stand; bewaarVoorkeur(); tekenLade(); }
 });
 pasThemaToe();
-Kaart.start({ bijPin: toonMelding });
-teken();
+Kaart.start({ bijPin: toonMelding, bijSleep: vraagPin });
+zetSlot(false);
+new ResizeObserver(() => { if(kolommen() !== kolommenNu) teken(); }).observe($("#meldingen"));
 tik();
 setInterval(tik, 1000);
 if(voorkeur.radio) startRadio();

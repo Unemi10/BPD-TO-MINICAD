@@ -21,6 +21,8 @@ Belangrijke puntjes waar je doorheen het project rekening mee moet houden:
 - `js/kaart.js`, `js/radio.js`, `js/postcodes.js`: kaart met pins, radiolijst ophalen, plek per postcode.
 - Het menu rechts (`#lade`): Logboek, Manueel ploeg toevoegen, Burgers en Beheer, naar het voorbeeld van TO-MINICAD. Nieuwe instellingen horen onder Beheer, niet in de bovenbalk.
 - De kaart vult altijd haar venster, zonder leeg vlak ernaast. Enkel Hele kaart en Alle meldingen mogen verder uitzoomen.
+- Iconen staan bovenaan in `index.html` als `<symbol>`; gebruik ze met `icoon("naam")`. Een knop met enkel een icoon krijgt `.icoonKnop`, een `title` en een `aria-label`.
+- Een pin verplaatsen kan enkel met het slotje open (`zetSlot`) en vraagt een bevestiging. Het wijzigt `melding.pos`, nooit `postcodes.js`.
 - Kleuren staan bovenaan in `stijl.css`, met de lichte weergave eronder. Elke ploegstatus heeft één kleur.
 - Namen van de radio zijn tekst van buitenaf: altijd via `h(...)` tonen, nooit met `innerHTML`.
 - Testen: `npm test`. Lokaal bekijken: `npm start`.

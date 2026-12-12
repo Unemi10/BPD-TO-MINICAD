@@ -12,6 +12,7 @@ let vak, beeld, laag, s = 0, x = 0, y = 0;
    Blijft gelden als het venster een andere grootte krijgt. */
 let stand = "vol";
 let pins = [], bijPin = null, plaatsen = null;
+let los = false, bijSleep = null;   /* los = het slotje staat open: pins zijn te verslepen */
 
 /* Plek van een postcode of knooppunt, of null */
 function zoekPlek(plek){
@@ -97,11 +98,47 @@ function zetPins(lijst){
         knop.title = p.tekst;
         knop.setAttribute("aria-label", p.tekst);
         knop.append(Object.assign(document.createElement("span"), { textContent: p.nr }));
-        knop.onclick = () => bijPin(p.id);
         laag.append(knop);
-        return { x: p.x, y: p.y, knop };
+        const pin = { x: p.x, y: p.y, knop };
+        maakPinSleepbaar(pin, p.id);
+        return pin;
     });
     teken();
+}
+
+/* Gewone klik = naar de melding. Met het slotje open kan je de pin ook verslepen. */
+function maakPinSleepbaar(pin, id){
+    let begin = null, versleept = false;
+    pin.knop.onclick = () => { if(!versleept) bijPin(id); versleept = false; };
+    pin.knop.addEventListener("pointerdown", e => {
+        versleept = false;
+        if(!los || plaatsen || e.button !== 0) return;
+        begin = { x: e.clientX, y: e.clientY, px: pin.x, py: pin.y };
+        pin.knop.setPointerCapture(e.pointerId);
+    });
+    pin.knop.addEventListener("pointermove", e => {
+        if(!begin) return;
+        const dx = e.clientX - begin.x, dy = e.clientY - begin.y;
+        if(Math.hypot(dx, dy) > 4) versleept = true;
+        if(!versleept) return;
+        pin.x = Math.min(1, Math.max(0, begin.px + dx / (B * s)));
+        pin.y = Math.min(1, Math.max(0, begin.py + dy / (H * s)));
+        teken();
+    });
+    pin.knop.addEventListener("pointerup", () => {
+        const klaar = begin && versleept;
+        begin = null;
+        if(klaar) bijSleep(id, { x: pin.x, y: pin.y });
+    });
+    pin.knop.addEventListener("pointercancel", () => {
+        if(begin){ pin.x = begin.px; pin.y = begin.py; teken(); }
+        begin = null;
+    });
+}
+
+function zetLos(aan){
+    los = aan;
+    vak.classList.toggle("los", aan);
 }
 
 /* De volgende klik op de kaart gaat naar klaar(pos); null = stoppen */
@@ -116,6 +153,7 @@ function start(opties){
     beeld = document.getElementById("kaartBeeld");
     laag = document.getElementById("pins");
     bijPin = opties.bijPin;
+    bijSleep = opties.bijSleep;
 
     vak.addEventListener("wheel", e => {
         e.preventDefault();
@@ -174,5 +212,5 @@ function start(opties){
     }).observe(vak);
 }
 
-window.Kaart = { start, zetPins, allePins, naar, kiesPlek, zoekPlek };
+window.Kaart = { start, zetPins, allePins, naar, kiesPlek, zoekPlek, zetLos };
 })();

@@ -17,7 +17,8 @@ Dubbelklik op **`Start TO-MiniCAD.bat`**. De app opent in een eigen Edge-venster
 - **Ploeg vrijgeven:** sleep de ploeg van de melding af, of klik op × bij de melding. Ze is dan terug Beschikbaar.
 - **Vanzelf afsluiten:** vertrekt de laatste ploeg van een melding, dan sluit die melding vanzelf. Je kan dat ongedaan maken of de melding heropenen onder **Afgesloten**.
 - **Notitie bij een ploeg:** klik op de ploeg.
-- **Kaart:** **Alle meldingen** brengt alle open meldingen samen in beeld, **Hele kaart** toont het volledige eiland.
+- **Kaart:** **Alle meldingen** brengt alle open meldingen samen in beeld, **Hele kaart** toont het volledige eiland. Beweeg met de muis over een icoon om te zien wat het doet.
+- **Pin verplaatsen:** klik op het slotje op de kaart. Staat het open, dan versleep je een pin naar de juiste plek en bevestig je dat. Enkel die melding verandert, de postcodes zelf nooit. Het slotje is altijd dicht als je de app opent.
 - **Vensters:** versleep een venster met de greep (stippen) in zijn hoek: naar de rand van een ander venster om het ernaast te zetten, naar het midden om te wisselen. Sleep de ruimte ertussen om de grootte te wijzigen. Onder **Menu > Beheer** staan vaste opstellingen.
 - **Veel ploegen:** vanaf 24 ploegen worden de tegels vanzelf compact. Onder **Menu > Beheer** kan je dat uitzetten, of altijd compact kiezen.
 - **Burgers:** voeg ze toe via **Menu > Burgers**. Daar zie je wie het meeste meldingen had en zet je iemand aan of uit. Bij elke melding duid je aan welke burgers betrokken zijn, of **Geen**. Burgers staan nooit tussen de ploegen.
