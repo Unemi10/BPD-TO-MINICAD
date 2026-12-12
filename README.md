@@ -11,7 +11,7 @@ Dubbelklik op **`Start TO-MiniCAD.bat`**. De app opent in een eigen Edge-venster
 - **Ploegen:** wie in Astrid of ICK 1, 2 of 3 op de radio zit, verschijnt vanzelf. Zelf toevoegen kan ook via **Menu**: `SANTO-12, WYCAN-3 | Tom`.
 - **Melding:** klik op **Nieuwe melding**, kies of typ wat er is, vul de postcode of het knooppunt in en vink ploegen aan. De melding komt vanzelf op de kaart.
 - **Ploeg sturen:** sleep een ploeg op een melding, of klik op de ploeg. Ze komt vanzelf op *Niet beschikbaar*.
-- **Status:** klik op een ploeg en kies Beschikbaar (groen), Niet beschikbaar (rood), Pauze (paars) of Transport (blauw). Pauze haalt een ploeg van haar melding; bij Transport blijft ze eraan gekoppeld. Sluit je de melding af, dan is iedereen op die melding terug Beschikbaar, ook wie op Transport stond. Pauze blijft Pauze.
+- **Status:** klik op een ploeg en kies Beschikbaar (groen), Niet beschikbaar (rood), Pauze (paars) of Transport (blauw). Pauze haalt een ploeg van haar melding; bij Transport blijft ze eraan gekoppeld. Sluit je de melding af, dan zijn de ploegen terug Beschikbaar, maar wie op Transport staat blijft op Transport tot je dat zelf wijzigt. Pauze blijft Pauze.
 - **Teller:** het cijfer rechtsboven bij een ploeg telt haar meldingen van deze dienst. Klik erop om het zelf aan te passen. **Nieuwe dienst starten** zet alle tellers op 0.
 - **Voorgestelde ploegen:** elke melding stelt beschikbare ploegen voor van de juiste dienst, met wie het minste meldingen had eerst. De dienst volgt uit de titel (Brand = Brandweer, Medische melding = Ambulance). Klopt dat niet, vink dan bij de melding zelf de juiste dienst aan.
 - **Ploeg vrijgeven:** klik op × bij de melding, of sleep de ploeg terug naar het ploegenvak.

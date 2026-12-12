@@ -239,9 +239,13 @@ main { flex: 1; min-height: 0; position: relative; overflow: hidden; }
     margin-bottom: 10px;
 }
 .melding.p1 { border-color: color-mix(in srgb, var(--rood) 65%, var(--vlak)); }
-.melding.licht { animation: licht 1.6s ease-out; }
-@keyframes licht { from { background: var(--blauw); } }
-@media (prefers-reduced-motion: reduce) { .melding.licht { animation: none; outline: 2px solid var(--blauwLicht); } }
+/* Na een klik op de pin: enkel de rand flikkert, in de kleur van de prioriteit */
+.melding { --rand: var(--zacht); }
+.melding.p1 { --rand: var(--rood); }
+.melding.p2 { --rand: var(--blauwLicht); }
+.melding.flikker { animation: flikker .6s ease-in-out 3; }
+@keyframes flikker { 50% { border-color: var(--rand); box-shadow: inset 0 0 0 2px var(--rand); } }
+@media (prefers-reduced-motion: reduce) { .melding.flikker { animation: none; outline: 2px solid var(--rand); outline-offset: -2px; } }
 .melding header { display: flex; align-items: baseline; gap: 8px; }
 .melding h3 { font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
 .melding .nr { color: var(--zacht); }

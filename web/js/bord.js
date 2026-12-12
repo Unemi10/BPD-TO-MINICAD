@@ -287,10 +287,10 @@ function sluit(bord, mid, afloop){
     const m = melding(bord, mid);
     if(!m || m.eind) return;
 
-    /* Iedereen terug beschikbaar, ook wie op transport staat. Pauze blijft pauze. */
+    /* Terug beschikbaar, behalve wie nog op transport of pauze staat: dat wijzigt de TO zelf */
     ploegenVan(bord, mid).forEach(p => {
         p.meldingId = null;
-        if(p.status === "pauze") return;
+        if(p.status === "transport" || p.status === "pauze") return;
         p.status = "vrij";
         p.sinds = Date.now();
     });

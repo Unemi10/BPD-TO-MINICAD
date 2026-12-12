@@ -25,7 +25,7 @@ Belangrijke puntjes waar je doorheen het project rekening mee moet houden:
 - Namen van de radio zijn tekst van buitenaf: altijd via `h(...)` tonen, nooit met `innerHTML`.
 - Testen: `npm test`. Lokaal bekijken: `npm start`.
 
-Statussen: enkel Beschikbaar (groen), Niet beschikbaar (rood), Pauze (paars) en Transport (blauw). Een ploeg op een melding is automatisch niet beschikbaar. Transport blijft aan de melding gekoppeld (de ploeg vervoert meestal iemand van die melding). Bij het afsluiten wordt iedereen op de melding terug beschikbaar, ook wie op Transport staat. Pauze haalt een ploeg van haar melding en blijft pauze.
+Statussen: enkel Beschikbaar (groen), Niet beschikbaar (rood), Pauze (paars) en Transport (blauw). Een ploeg op een melding is automatisch niet beschikbaar. Transport blijft aan de melding gekoppeld (de ploeg vervoert meestal iemand van die melding). Bij het afsluiten worden de ploegen terug beschikbaar, behalve wie op Transport staat: dat blijft tot de TO het wijzigt. Pauze haalt een ploeg van haar melding en blijft pauze.
 
 Teller: `bord.tellingen` telt per roepnummer het aantal meldingen van de dienst (dezelfde melding telt één keer, de TO kan het aanpassen). Voorstellen: `Bord.voorstel` geeft enkel beschikbare ploegen van de diensten die bij de melding horen, minste meldingen eerst. Welke dienst bij welke titel hoort, staat in `DIENST_WOORDEN` in `bord.js`. Geen "onderweg" of "ter plaatse": dat volgt de dispatching en vraagt te veel van een TO.
 

@@ -56,16 +56,16 @@ test("een ploeg zit op hoogstens één melding en pauze haalt ze eraf", () => {
     assert.deepEqual([p.meldingId, p.status], [null, "pauze"]);
 });
 
-test("transport blijft bij de melding en is na het afsluiten terug beschikbaar, pauze blijft pauze", () => {
+test("transport blijft bij de melding en loopt door na het afsluiten, pauze blijft pauze", () => {
     const b = Bord.nieuwBord();
-    Bord.inmelden(b, "SANTO-12, SANTO-13");
-    const [p, q] = b.ploegen;
-    const m = Bord.maakMelding(b, { titel: "A", ploegen: [p.id, q.id] });
+    Bord.inmelden(b, "SANTO-12, SANTO-13, SANTO-14");
+    const [p, q, r] = b.ploegen;
+    const m = Bord.maakMelding(b, { titel: "A", ploegen: [p.id, q.id, r.id] });
     Bord.zetStatus(b, p.id, "transport");
     Bord.zetStatus(b, q.id, "pauze");
     assert.equal(p.meldingId, m.id);
     Bord.sluit(b, m.id);
-    assert.deepEqual([p.status, p.meldingId, q.status], ["vrij", null, "pauze"]);
+    assert.deepEqual([p.status, p.meldingId, q.status, r.status], ["transport", null, "pauze", "vrij"]);
 });
 
 test("teller: telt elke melding één keer, blijft na het verlaten van de radio, stopt bij nieuwe dienst", () => {

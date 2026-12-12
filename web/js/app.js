@@ -445,9 +445,9 @@ function toonMelding(mid){
     const e = document.getElementById("m-" + mid);
     if(!e) return;
     e.scrollIntoView({ block: "nearest" });
-    e.classList.remove("licht");
+    e.classList.remove("flikker");
     void e.offsetWidth;
-    e.classList.add("licht");
+    e.classList.add("flikker");
 }
 
 function stopPlaatsen(){
@@ -548,7 +548,7 @@ function tekenBeheer(){
         h("h3", null, "Opruimen"),
         h("p.hint", null, "Elke knop vraagt eerst om een bevestiging."),
         gevaar("Ploegen verwijderen", "Alle ploegen verwijderen?", "Wie nog op de radio zit, komt vanzelf terug.", Bord.wisPloegen),
-        gevaar("Alle meldingen verwijderen", "Alle meldingen verwijderen?", "Open en afgesloten meldingen verdwijnen. Ploegen op een melding worden terug beschikbaar.", Bord.wisMeldingen),
+        gevaar("Alle meldingen verwijderen", "Alle meldingen verwijderen?", "Open en afgesloten meldingen verdwijnen. Ploegen op een melding worden terug beschikbaar, behalve wie op Transport staat.", Bord.wisMeldingen),
         gevaar("Logboek verwijderen", "Logboek verwijderen?", "Alle regels in het logboek verdwijnen. De meldingen blijven staan.", Bord.wisLog)
     );
 
