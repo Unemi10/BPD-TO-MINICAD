@@ -16,6 +16,7 @@ Belangrijke puntjes waar je doorheen het project rekening mee moet houden:
 - Gewone HTML, CSS en JavaScript in `web/`, zonder pakketten of bouwstap. De app moet blijven werken door `web/index.html` rechtstreeks te openen (`file://`), dus geen ES-modules.
 - `js/roepnummers.js`: radionaam naar roepnummer, speler en kenmerken (overgenomen uit TO-MINICAD).
 - `js/bord.js`: alle regels van het bord, zonder scherm. Elke wijziging van het bord hoort hier, met een test in `test/`.
+- `js/inzetschema.js`: het inzetschema van de politie (minimum en maximum per specialisatie) als tabel `SCHEMA`. Wijzigt het schema, pas dan enkel die tabel en `test/inzetschema.test.js` aan. Het is een hulp voor de TO: het blokkeert niets.
 - `js/app.js`: het scherm. Acties van de TO lopen via `doe(...)`, dat regelt bewaren en ongedaan maken.
 - `js/indeling.js`: de vensters verslepen en van grootte veranderen (een boom van verdelingen, zoals in TO-MINICAD).
 - `js/kaart.js`, `js/radio.js`, `js/postcodes.js`: kaart met pins, radiolijst ophalen, plek per postcode.

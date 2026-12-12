@@ -10,7 +10,7 @@ let bord = Bord.lees(localStorage.getItem(OPSLAG)) || Bord.nieuwBord();
 /* Keuzes van deze gebruiker, los van het bord. indeling: zie indeling.js */
 let voorkeur = {
     radio: true, kaart: true, indeling: null,
-    compact: false, autoCompact: true, licht: false, perRoepnaam: false, spelers: true
+    compact: false, autoCompact: true, licht: false, perRoepnaam: false, spelers: true, inzet: true
 };
 const COMPACT_VANAF = 24;
 try{ Object.assign(voorkeur, JSON.parse(localStorage.getItem(VOORKEUR))); }catch(e){}
@@ -121,6 +121,11 @@ const sluitMenu = () => { $("#menu").hidden = true; };
 const keuze = (tekst, actie, klasse) =>
     h("button" + (klasse ? "." + klasse : ""), { type: "button", onclick: () => { sluitMenu(); actie(); } }, tekst);
 
+function omschakelHint(p){
+    const kan = voorkeur.inzet ? Inzet.omschakelen(bord.ploegen, p) : [];
+    return kan.length ? h("p.hint", null, "Kan omschakelen naar ", h("b", null, kan.join(", "))) : null;
+}
+
 function ploegMenu(p, anker){
 
     const naarMelding = Bord.open(bord).filter(m => m.id !== p.meldingId);
@@ -138,6 +143,7 @@ function ploegMenu(p, anker){
     menu(anker,
         h("strong.menuKop", null, p.naam),
         p.spelers.length ? h("p.hint", null, p.spelers.join(", ")) : null,
+        omschakelHint(p),
         h("div.statusKeuze", null, Object.entries(Bord.STATUS).map(([status, naam]) => {
             const k = keuze(naam, () => doe(b => Bord.zetStatus(b, p.id, status)), status);
             k.setAttribute("aria-pressed", String(p.status === status));
@@ -212,13 +218,45 @@ function tekenPloegen(){
 
     const groepen = namen.map(naam => {
         const leden = lijst.filter(p => (voorkeur.perRoepnaam ? roepnaam(p) : p.dienst) === naam);
-        return leden.length ? h("section.groep", null,
-            h("h3", null, naam, h("span", null, String(leden.length))),
+        return leden.length ? h("section.groep.dienst" + leden[0].dienst, null,
+            h("h3", null, icoon(leden[0].dienst), naam, h("span", null, String(leden.length))),
             h("div.kaartjes", null, leden.map(ploegKaartje))) : null;
     }).filter(Boolean);
 
     $("#ploegen").classList.toggle("compact", compact());
-    $("#ploegen").replaceChildren(...(groepen.length ? groepen : [leegPloegen()]));
+    $("#ploegen").replaceChildren(inzetRij(), ...(groepen.length ? groepen : [leegPloegen()]));
+}
+
+/* Boven de ploegen: welke specialisaties rijden er, en zijn het er te veel? */
+function inzetRij(){
+    if(!voorkeur.inzet || !bord.ploegen.some(p => p.dienst === "Politie")) return "";
+    const rijdt = Inzet.overzicht(bord.ploegen).filter(r => r.n).sort((a, b) => (b.over > 0) - (a.over > 0) || b.vol - a.vol);
+    return h("div.inzetRij", null,
+        rijdt.map(r => h("button.inzetChip" + (r.over ? ".over" : r.vol ? ".vol" : ""), { type: "button", title: inzetTekst(r), onclick: e => inzetMenu(e.currentTarget) },
+            r.roep + " " + r.n + (r.max && !r.tekort.length ? "/" + r.max : ""),
+            r.over ? h("b", null, r.tekort.length ? "te weinig ploegen" : r.over + " te veel") : r.vol ? h("b", null, "vol") : null)),
+        h("button.inzetChip", { type: "button", title: "Wie kan omschakelen volgens het inzetschema?", onclick: e => inzetMenu(e.currentTarget) }, "Inzetschema"));
+}
+
+const inzetTekst = r =>
+    r.tekort.length ? "Nog niet toegelaten: " + r.tekort.join(", ")
+    : r.over ? r.over + " te veel, maximum is " + r.max
+    : r.max === null ? "Geen maximum"
+    : r.n === null ? "Maximum " + r.max
+    : r.vol ? "Vol"
+    : r.kan ? "Nog plaats voor " + (r.max - r.n)
+    : "Plaats vrij, maar geen SANTO kan omschakelen";
+
+function inzetMenu(anker){
+    const nu = Inzet.stand(bord.ploegen);
+    menu(anker,
+        h("strong.menuKop", null, "Inzetschema"),
+        h("p.hint", null, nu.interventie + " interventie-eenheden, " + nu.eenheden + " eenheden, " + nu.spelers + " spelers"),
+        h("ul.inzetLijst", null, Inzet.overzicht(bord.ploegen).map(r =>
+            h("li" + (r.over || r.vol ? ".vol" : r.kan ? ".kan" : ""), null,
+                h("b", { title: r.naam }, r.roep),
+                h("span.inzetTel", null, r.n === null ? "" : r.n + (r.max === null || r.tekort.length ? "" : "/" + r.max)),
+                h("span", null, inzetTekst(r))))));
 }
 
 function leegPloegen(){
@@ -626,6 +664,7 @@ function tekenBeheer(){
         voorkeurKnop("Lichte weergave", "licht"),
         voorkeurKnop("Groeperen per roepnaam", "perRoepnaam"),
         voorkeurKnop("Spelersnamen", "spelers"),
+        voorkeurKnop("Inzetschema", "inzet"),
         ...(innerWidth > 900 ? [
             h("div.indelingKop", null, "Indeling", stand && typeof stand === "object" ? h("span", null, "Eigen") : null),
             h("div.opstellingen", null,
