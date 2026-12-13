@@ -16,9 +16,10 @@ Belangrijke puntjes waar je doorheen het project rekening mee moet houden:
 - Gewone HTML, CSS en JavaScript in `web/`, zonder pakketten of bouwstap. De app moet blijven werken door `web/index.html` rechtstreeks te openen (`file://`), dus geen ES-modules.
 - `js/roepnummers.js`: radionaam naar roepnummer, speler en kenmerken (overgenomen uit TO-MINICAD).
 - `js/bord.js`: alle regels van het bord, zonder scherm. Elke wijziging van het bord hoort hier, met een test in `test/`.
-- `js/inzetschema.js`: het inzetschema van de politie (minimum en maximum per specialisatie) als tabel `SCHEMA`. Wijzigt het schema, pas dan enkel die tabel en `test/inzetschema.test.js` aan. Het is een hulp voor de TO: het blokkeert niets.
+- `js/inzetschema.js`: het inzetschema van de politie (minimum en maximum per specialisatie) als tabel `SCHEMA`. Wijzigt het schema, pas dan enkel die tabel en `test/inzetschema.test.js` aan. Het is een hulp voor de TO: het blokkeert niets. `tagsVan` geeft de kleine tags onder de ploegnaam (CANINE wordt K9); enkel politie krijgt een soort-tag, en SANTO en WYCAN bewust niet. Alle ploegvakjes zijn even hoog: de regel met tags staat er altijd (ook leeg) en toont ook de notitie en "Niet op de radio".
 - `js/profiel.js`: profielen en statistieken, zonder scherm (tests in `test/profiel.test.js`). Een profiel is nooit verplicht: alles moet ook werken als `ik()` null is.
-- `js/app.js`: het scherm. Acties van de TO lopen via `doe(...)`, dat regelt bewaren en ongedaan maken.
+- `js/acties.js`: elke actie van de TO met het recht dat erbij hoort. De app én de gastheer van een gedeeld bord gebruiken deze lijst.
+- `js/app.js`: het scherm. Acties van de TO lopen via `doe("naam", ...args)` (zie `acties.js`), dat regelt bewaren, ongedaan maken en versturen. `doe` geeft `false` als het niet mocht. Wijzig het bord nooit rechtstreeks. Toon knoppen enkel als `mag("recht")` waar is.
 - `js/indeling.js`: de vensters verslepen en van grootte veranderen (een boom van verdelingen, zoals in TO-MINICAD).
 - `js/kaart.js`, `js/radio.js`, `js/postcodes.js`: kaart met pins, radiolijst ophalen, plek per postcode.
 - Het menu rechts (`#lade`): Logboek, Manueel ploeg toevoegen, Burgers, Profiel, Statistieken en Beheer, naar het voorbeeld van TO-MINICAD. Nieuwe instellingen horen onder Beheer, niet in de bovenbalk.
@@ -34,7 +35,9 @@ Statussen: enkel Beschikbaar (groen), Niet beschikbaar (rood), Pauze (paars) en 
 
 Teller: `bord.tellingen` telt per roepnummer het aantal meldingen van de dienst (dezelfde melding telt één keer, de TO kan het aanpassen). Voorstellen: `Bord.voorstel` geeft enkel beschikbare ploegen van de diensten die bij de melding horen, minste meldingen eerst. Welke dienst bij welke titel hoort, staat in `DIENST_WOORDEN` in `bord.js`. Geen "onderweg" of "ter plaatse": dat volgt de dispatching en vraagt te veel van een TO.
 
-Shiftklok: `bord.shift` (`{ wie, begin }`), werkt ook zonder profiel. Ze telt de gewone tijd; de minuten in de statistieken tellen enkel als de app open staat en gebruikt wordt.
+Shiftklok: `bord.shift` (`{ wie, begin, ploegen, open }`), werkt ook zonder profiel. `Bord.samenvatting` geeft de cijfers bij Dienst beëindigen; daarna is `bord.shift` null. Ze telt de gewone tijd; de minuten in de statistieken tellen enkel als de app open staat en gebruikt wordt.
+
+Gedeeld bord, zonder eigen server (idee uit de app van Unemi): `js/gastheer.js` (regels: leden, rechten, uitvoeren, ongedaan maken), `js/net.js` (versleutelde berichten via openbare MQTT-servers) en `js/samen.js` (account, uitnodigen, gastheer en gast); tests in `test/samen.test.js`, met een nagebootst net. De app van de eigenaar is de gastheer: zij heeft het echte bord, voert elke actie uit, controleert de rechten, haalt de radio op en stuurt het volledige bord terug. De app toont een eigen actie meteen en wacht dan op de gastheer. Wat van een ander binnenkomt, gaat altijd door `Gastheer.netjes`. Berichten kunnen verloren gaan of dubbel aankomen. Op een bericht aan een woord (naam of link) mag nooit iets van het bord staan. `deel` is null op het gewone eigen bord; `eigenBord` bewaart je eigen bord terwijl je op dat van een ander werkt. De shift blijft altijd van jezelf. Een account (verplicht om te delen, een naam met een sleutelpaar in `toMinicad.account`) staat los van een profiel (nooit verplicht). Zonder internet moet al de rest blijven werken.
 
 Burgers: `bord.burgers` (`{ naam, aan, aantal }`), met de hand toegevoegd. Het zijn geen ploegen: ze staan enkel in het menu onder Burgers en bij een melding (`melding.burgers`, namen). Burgers op de radio worden overgeslagen.
 

@@ -7,9 +7,12 @@ const OPSLAG = "toMinicad.bord";
 const VOORKEUR = "toMinicad.voorkeur";
 const PROFIELEN = "toMinicad.profielen";
 const GEZIEN = "toMinicad.gezien";          /* wanneer de app laatst open stond, voor de shiftklok */
+const GEDEELD = "toMinicad.gedeeld";        /* { id, eigen } van het gedeelde bord dat open staat */
 const BEELD = "toMinicad.beeld.";           /* + id van het profiel: de achtergrondfoto */
 
 let bord = Bord.lees(localStorage.getItem(OPSLAG)) || Bord.nieuwBord();
+/* Samenwerken, zie verder. account: null = niet ingelogd. deel: null = gewoon je eigen bord */
+let account = null, deel = null, eigenBord = null;
 /* Keuzes van deze gebruiker, los van het bord. indeling: zie indeling.js */
 let voorkeur = {
     radio: true, kaart: true, indeling: null,
@@ -67,8 +70,10 @@ const teller = sinds => h("span.duur", { data: { sinds: sinds } }, duur(sinds));
 
 const opNaam = (a, b) => a.naam.localeCompare(b.naam, "nl", { numeric: true });
 
+/* Werk je op het bord van iemand anders, dan blijft je eigen bord apart bewaard */
 function bewaar(){
-    try{ localStorage.setItem(OPSLAG, JSON.stringify(bord)); }
+    if(eigenBord) eigenBord.shift = bord.shift;
+    try{ localStorage.setItem(OPSLAG, JSON.stringify(eigenBord || bord)); }
     catch(e){ toast("Bewaren mislukt: de opslag van je browser is vol."); }
 }
 function bewaarVoorkeur(){
@@ -79,25 +84,42 @@ function bewaarProfielen(){
     catch(e){ toast("Profiel bewaren mislukt: de opslag van je browser is vol."); }
 }
 
-/* Elke actie van de TO loopt hierlangs: onthouden, uitvoeren, bewaren, tekenen */
-function doe(actie){
+/* Elke actie van de TO loopt hierlangs: onthouden, uitvoeren, bewaren, tekenen.
+   naam en args: zie acties.js. Op een gedeeld bord gaat ze ook naar de gastheer.
+   Geeft false als het niet mocht of niet kon. */
+function doe(naam, ...args){
+    const nietMogelijk = deel && (!deel.klaar ? "Nog geen verbinding met het gedeelde bord" : !mag(Acties.recht(naam)) ? "Dit mag je niet op het bord van " + deel.info.van : "");
+    if(nietMogelijk){
+        toast(nietMogelijk);
+        teken();
+        return false;
+    }
+    if(naam === "maakMelding") args[0].id = Bord.id();
     const foto = JSON.stringify(bord);
     const voor = Profiel.merk(bord);
     const waren = Bord.open(bord);
-    const uitkomst = actie(bord);
+    const uitkomst = Acties.voer(bord, naam, args, deel ? deel.info.rechten : null);
     if(JSON.stringify(bord) !== foto){
-        vorige.push(foto);
-        if(vorige.length > 30) vorige.shift();
+        Bord.telShift(bord);
+        if(deel) stuurActie("actie", { bord: deel.id, naam, args });
+        else{
+            vorige.push(foto);
+            if(vorige.length > 30) vorige.shift();
+        }
         bewaar();
         if(ik()){ Profiel.actie(ik(), voor, bord, Date.now()); bewaarProfielen(); }
     }
     teken();
     const vanzelf = waren.filter(m => m.eind && m.vanzelf);
     if(vanzelf.length) toast(vanzelf.map(Bord.kort).join(", ") + " vanzelf afgesloten: geen ploegen meer", true);
-    return uitkomst;
+    return uitkomst === undefined ? true : uitkomst;
 }
 
 function ongedaan(){
+    if(deel){
+        if(deel.klaar) stuurActie("ongedaan", { bord: deel.id }, true);
+        return;
+    }
     const foto = vorige.pop();
     if(!foto) return;
     const voor = Profiel.merk(bord);
@@ -113,6 +135,8 @@ function toast(tekst, metUndo){
     const t = $("#toast");
     t.replaceChildren(tekst, metUndo ? h("button", { type: "button", onclick: () => { t.hidden = true; ongedaan(); } }, "Ongedaan maken") : "");
     t.hidden = false;
+    /* Als popover staat de melding ook boven een open venster */
+    if(t.showPopover){ if(t.matches(":popover-open")) t.hidePopover(); t.showPopover(); }
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { t.hidden = true; }, metUndo ? 7000 : 3500);
 }
@@ -150,7 +174,7 @@ function ploegMenu(p, anker){
             if(e.key !== "Enter") return;
             const waarde = notitie.value.trim();
             sluitMenu();
-            doe(b => { const x = Bord.ploeg(b, p.id); if(x) x.notitie = waarde; });
+            doe("ploegNotitie", p.id, waarde);
         }
     });
 
@@ -159,17 +183,17 @@ function ploegMenu(p, anker){
         p.spelers.length ? h("p.hint", null, p.spelers.join(", ")) : null,
         omschakelHint(p),
         h("div.statusKeuze", null, Object.entries(Bord.STATUS).map(([status, naam]) => {
-            const k = keuze(naam, () => doe(b => Bord.zetStatus(b, p.id, status)), status);
+            const k = keuze(naam, () => doe("zetStatus", p.id, status), status);
             k.setAttribute("aria-pressed", String(p.status === status));
             return k;
         })),
         h("span.menuTitel", null, "Naar melding"),
-        naarMelding.map(m => keuze(Bord.kort(m), () => doe(b => Bord.koppel(b, p.id, m.id)), "menuItem")),
+        naarMelding.map(m => keuze(Bord.kort(m), () => doe("koppel", p.id, m.id), "menuItem")),
         keuze("Nieuwe melding met deze ploeg", () => openMelding(null, [p.id]), "menuItem"),
         h("span.menuTitel", null, "Notitie, bewaar met Enter"),
         notitie,
-        !p.radio || p.radioWeg || !voorkeur.radio
-            ? keuze("Uitmelden", () => { doe(b => Bord.uitmelden(b, p.id)); toast(p.naam + " uitgemeld", true); }, "menuItem") : null
+        !p.radio || p.radioWeg || !radioAan()
+            ? keuze("Uitmelden", () => { if(doe("uitmelden", p.id)) toast(p.naam + " uitgemeld", true); }, "menuItem") : null
     );
 }
 
@@ -285,6 +309,7 @@ function ploegKaartje(p){
     const m = p.meldingId && Bord.melding(bord, p.meldingId);
     const klein = compact();
     const naam = Bord.STATUS[p.status];
+    const tags = Inzet.tagsVan(p);
     const spelers = voorkeur.spelers && p.spelers.length ? h("span.spelers", null, p.spelers.join(", ")) : null;
 
     /* Op een melding zegt de melding genoeg; enkel transport staat er nog bij */
@@ -294,30 +319,32 @@ function ploegKaartje(p){
 
     const kaartje = h("button.ploeg." + p.status, {
         type: "button",
-        title: klein ? [p.naam, p.spelers.join(", "), naam, m && Bord.kort(m), p.notitie].filter(Boolean).join(" · ") : undefined,
+        title: [p.naam, p.spelers.join(", "), naam, m && Bord.kort(m), p.notitie, p.radioWeg && "Niet meer op de radio"].filter(Boolean).join(" · "),
         onclick: e => ploegMenu(p, e.currentTarget),
         ...sleepbaar(p, false)
     },
         h("span.ploegKop", null, h("b", null, p.naam)),
-        h("span.ploegInfo", null, spelers, p.tags.map(t => h("small", null, t)),
+        /* Deze regel staat er altijd, ook leeg: zo zijn alle vakjes even groot */
+        h("span.ploegTags", null, tags.map(t => h("small", null, t)),
+            p.radioWeg ? h("span.ploegWeg", null, "Niet op de radio") : null,
+            p.notitie ? h("span.ploegNotitie", null, p.notitie) : null),
+        h("span.ploegInfo", null, spelers,
             klein ? h("span.statusTekst", null, status) : null, teller(p.sinds)),
-        klein ? null : h("span.statusTekst", null, status),
-        p.notitie ? h("span.ploegNotitie", null, p.notitie) : null,
-        p.radioWeg ? h("span.ploegWeg", null, "Niet meer op de radio") : null);
+        klein ? null : h("span.statusTekst", null, status));
 
     /* De teller is een eigen knop naast het kaartje: een knop in een knop kan niet */
     const n = Bord.telling(bord, p.naam), uitleg = p.naam + " had " + aantalMeldingen(n) + ". Klik om aan te passen.";
     return h("div.ploegVak", null, kaartje,
         h("button.telling", { type: "button", title: uitleg, "aria-label": uitleg, onclick: e => tellingMenu(e.currentTarget, p.naam,
-            () => Bord.telling(bord, p.naam), (b, aantal) => Bord.zetTelling(b, p.naam, aantal)) }, String(n)));
+            () => Bord.telling(bord, p.naam), "zetTelling") }, String(n)));
 }
 
 const aantalMeldingen = n => n + (n === 1 ? " melding" : " meldingen");
 
 /* Het aantal meldingen van een ploeg of burger met de hand aanpassen.
-   nu() geeft het aantal, bewaarAantal(bord, n) zet het. */
-function tellingMenu(anker, naam, nu, bewaarAantal){
-    const zet = n => doe(b => bewaarAantal(b, n));
+   nu() geeft het aantal, actie (zie acties.js) zet het. */
+function tellingMenu(anker, naam, nu, actie){
+    const zet = n => doe(actie, naam, n);
     const stap = d => { zet(Math.max(0, nu() + d)); veld.value = nu(); };
     const veld = h("input", {
         type: "number", min: 0, max: 999, value: nu(), "aria-label": "Aantal meldingen van " + naam,
@@ -337,7 +364,7 @@ function tellingMenu(anker, naam, nu, bewaarAantal){
 /* Een ploeg vastnemen, op haar kaartje of op de melding */
 function sleepbaar(p, opMelding){
     return {
-        draggable: true,
+        draggable: mag("slepen"),
         ondragstart: e => {
             sleept = p.id;
             vanMelding = opMelding;
@@ -388,7 +415,7 @@ function tekenMeldingen(){
             h("div.geslotenLijst", null, dicht.map(m => h("div.geslotenRij", null,
                 h("div", null, h("b", null, Bord.kort(m)),
                     h("span", null, [Bord.uur(m.start) + " tot " + Bord.uur(m.eind), m.betrokken.join(", "), Bord.burgersVan(m).length && "Burgers: " + m.burgers.join(", "), m.afloop].filter(Boolean).join(" · "))),
-                h("button.icoonKnop", { type: "button", title: "Heropenen", "aria-label": Bord.kort(m) + " heropenen", onclick: () => doe(b => Bord.heropen(b, m.id)) }, icoon("heropen")))))) : "");
+                h("button.icoonKnop", { type: "button", title: "Heropenen", "aria-label": Bord.kort(m) + " heropenen", disabled: !mag("sluiten"), onclick: () => doe("heropen", m.id) }, icoon("heropen")))))) : "");
 }
 
 /* Hoeveel meldingen passen er naast elkaar? */
@@ -417,29 +444,29 @@ function meldingKaart(m){
             ploegen.map(p => h("div.ploegRij." + p.status, sleepbaar(p, true),
                 h("b", null, p.naam),
                 p.status === "transport" ? h("span", null, "Transport") : null, teller(p.sinds),
-                h("button.kruis", { type: "button", title: p.naam + " van deze melding halen", "aria-label": p.naam + " van deze melding halen",
-                    onclick: () => doe(b => Bord.haalAf(b, p.id)) }, icoon("kruis")))),
-            h("button.ploegBij" + (ploegen.length ? "" : ".nodig"), { type: "button", onclick: e => kiesPloeg(m, e.currentTarget) }, icoon("ploegbij"),
+                mag("slepen") ? h("button.kruis", { type: "button", title: p.naam + " van deze melding halen", "aria-label": p.naam + " van deze melding halen",
+                    onclick: () => doe("haalAf", p.id) }, icoon("kruis")) : null)),
+            mag("slepen") && h("button.ploegBij" + (ploegen.length ? "" : ".nodig"), { type: "button", onclick: e => kiesPloeg(m, e.currentTarget) }, icoon("ploegbij"),
                 ploegen.length ? "Ploeg toevoegen" : "Nog geen ploeg. Ploeg toevoegen")),
-        voorstelRij(m, ploegen),
+        mag("slepen") && voorstelRij(m, ploegen),
         Bord.burgersVan(m).length ? h("p.burgersBij", { title: "Betrokken burgers" }, icoon("burgers"), h("span", null, m.burgers.join(", "))) : null,
         m.notities.length ? h("ul.notities", null, m.notities.map(n => h("li", null, h("time", null, Bord.uur(n.t)), n.tekst))) : null,
-        h("input.notitieIn", {
+        mag("notities") && h("input.notitieIn", {
             data: { houd: "notitie-" + m.id }, maxLength: 300, autocomplete: "off",
             placeholder: "Notitie toevoegen", "aria-label": "Notitie bij " + Bord.kort(m),
             onkeydown: e => {
                 if(e.key !== "Enter" || !e.target.value.trim()) return;
                 const t = e.target.value;
                 e.target.value = "";
-                doe(b => Bord.notitie(b, m.id, t));
+                doe("notitie", m.id, t);
             }
         }),
         h("footer", null,
-            plek ? pinKnop(m) : h("button", { type: "button", onclick: () => plaatsOpKaart(m) }, icoon("pin"), "Zet op kaart"),
-            h("button.icoonKnop", { type: "button", title: "Bewerken", "aria-label": Bord.kort(m) + " bewerken", onclick: () => openMelding(m) }, icoon("potlood")),
-            h("button", { type: "button", onclick: () => openSluit(m) }, icoon("vink"), "Afsluiten")));
+            !mag("meldingen") ? null : plek ? pinKnop(m) : h("button", { type: "button", onclick: () => plaatsOpKaart(m) }, icoon("pin"), "Zet op kaart"),
+            mag("meldingen") && h("button.icoonKnop", { type: "button", title: "Bewerken", "aria-label": Bord.kort(m) + " bewerken", onclick: () => openMelding(m) }, icoon("potlood")),
+            mag("sluiten") && h("button", { type: "button", onclick: () => openSluit(m) }, icoon("vink"), "Afsluiten")));
 
-    return dropDoel(kaart, pid => doe(b => Bord.koppel(b, pid, m.id)));
+    return dropDoel(kaart, pid => doe("koppel", pid, m.id));
 }
 
 /* Voorgestelde ploegen onder een melding, voor elke dienst die er nog niet is */
@@ -453,7 +480,7 @@ function voorstelRij(m, ploegen){
             h("span", null, d + (lijst.length ? "" : ": niemand beschikbaar")),
             lijst.map(p => h("button", {
                 type: "button", title: p.naam + " naar deze melding sturen (had " + aantalMeldingen(Bord.telling(bord, p.naam)) + ")",
-                onclick: () => doe(b => Bord.koppel(b, p.id, m.id))
+                onclick: () => doe("koppel", p.id, m.id)
             }, p.naam, h("i", null, String(Bord.telling(bord, p.naam))))));
     }));
 }
@@ -461,7 +488,7 @@ function voorstelRij(m, ploegen){
 function kiesPloeg(m, anker){
     const diensten = Bord.dienstenVan(m);
     const groep = (titel, lijst) => lijst.length ? [h("span.menuTitel", null, titel), lijst.map(p => {
-        const k = keuze(p.naam, () => doe(b => Bord.koppel(b, p.id, m.id)), "menuItem");
+        const k = keuze(p.naam, () => doe("koppel", p.id, m.id), "menuItem");
         k.append(h("i", null, aantalMeldingen(Bord.telling(bord, p.naam))));
         return k;
     })] : [];
@@ -484,10 +511,12 @@ function tekenBalk(){
         shift.querySelector("b").textContent = duur(bord.shift.begin);
     }
     const r = $("#radioKnop"), aantal = Bord.open(bord).length;
-    r.dataset.stand = voorkeur.radio ? radioStand.soort : "uit";
-    r.querySelector("span").textContent = voorkeur.radio ? radioStand.tekst : "Radio uit";
-    r.setAttribute("aria-pressed", String(voorkeur.radio));
-    $("#undoKnop").disabled = !vorige.length;
+    r.dataset.stand = radioAan() ? radioStand.soort : "uit";
+    r.querySelector("span").textContent = radioAan() ? radioStand.tekst : "Radio uit";
+    r.setAttribute("aria-pressed", String(radioAan()));
+    $("#undoKnop").disabled = deel ? !deel.klaar || !deel.undo : !vorige.length;
+    $("#nieuwKnop").disabled = !mag("meldingen");
+    tekenDeelKnop();
     $("#kaartKnop").setAttribute("aria-pressed", String(voorkeur.kaart));
     if(document.body.classList.toggle("zonderKaart", !voorkeur.kaart) !== kaartWeg){
         kaartWeg = !voorkeur.kaart;
@@ -573,7 +602,7 @@ function vraagPin(mid, pos){
     const m = Bord.melding(bord, mid);
     if(!m) return;
     vraag("Pin verplaatsen?", Bord.kort(m) + " krijgt een nieuwe plek op de kaart. Dit geldt enkel voor deze melding: de postcodes zelf veranderen niet.",
-        "Pin verplaatsen", b => { const x = Bord.melding(b, mid); if(x) x.pos = pos; },
+        "Pin verplaatsen", ["zetPin", mid, pos],
         () => { pinsNu = ""; tekenKaart(); });
 }
 
@@ -589,7 +618,7 @@ function plaatsOpKaart(m){
     Kaart.kiesPlek(pos => {
         stopPlaatsen();
         if(plaatsVan(m)) vraagPin(m.id, pos);
-        else doe(b => { const x = Bord.melding(b, m.id); if(x) x.pos = pos; });
+        else doe("zetPin", m.id, pos);
     });
 }
 
@@ -604,6 +633,7 @@ function openLade(deel){
     if(deel || !$("#lade details[open]")) $("#" + (deel || "ladeBeheer")).open = true;
     tekenLade();
     tekenProfiel();
+    tekenSamen();
     if(deel === "ladePloeg") $("#inmeld").focus();
 }
 function sluitLade(){
@@ -615,7 +645,7 @@ function tekenLade(){
     if($("#lade").hidden) return;
     $("#logAantal").textContent = "(" + bord.log.length + ")";
     $("#log").replaceChildren(...(bord.log.length
-        ? bord.log.map(l => h("li.log-" + l.soort, null, h("time", null, Bord.uur(l.t)), l.tekst))
+        ? bord.log.map(l => h("li.log-" + l.soort, null, h("time", null, Bord.uur(l.t)), l.tekst, l.door ? h("span.logDoor", null, l.door) : null))
         : [h("li", null, "Nog niets gebeurd in deze dienst.")]));
     tekenBurgers();
     tekenStatistiek();
@@ -633,12 +663,12 @@ function tekenBurgers(){
         return h("li" + (x.aan ? "" : ".uit"), null,
             h("div", null, h("b", null, x.naam), bij ? h("span", null, "bij " + bij) : null),
             h("button.burgerTelling", { type: "button", title: uitleg, "aria-label": uitleg,
-                onclick: e => tellingMenu(e.currentTarget, x.naam, () => (Bord.burger(bord, x.naam) || x).aantal, (b, n) => Bord.zetBurgerAantal(b, x.naam, n)) }, String(x.aantal)),
+                onclick: e => tellingMenu(e.currentTarget, x.naam, () => (Bord.burger(bord, x.naam) || x).aantal, "zetBurgerAantal") }, String(x.aantal)),
             h("button.schakelaar", { type: "button", role: "switch", "aria-checked": String(x.aan), data: { burger: x.naam },
                 title: x.aan ? "Uitzetten" : "Aanzetten", "aria-label": x.naam + " beschikbaar",
-                onclick: () => doe(b => Bord.zetBurger(b, x.naam, !x.aan)) }, h("i")),
+                onclick: () => doe("zetBurger", x.naam, !x.aan) }, h("i")),
             h("button.kruis", { type: "button", title: "Verwijderen", "aria-label": x.naam + " verwijderen",
-                onclick: () => { doe(b => Bord.burgerWeg(b, x.naam)); toast("Burger " + x.naam + " verwijderd", true); } }, icoon("vuilbak")));
+                onclick: () => { if(doe("burgerWeg", x.naam)) toast("Burger " + x.naam + " verwijderd", true); } }, icoon("vuilbak")));
     }) : [h("li.hint", null, "Nog geen burgers toegevoegd.")]));
     if(actief){
         const e = [...$("#burgers").querySelectorAll("[data-burger]")].find(k => k.dataset.burger === actief);
@@ -677,7 +707,7 @@ function tekenBeheer(){
     }, beeld, h("span", null, naam));
 
     const gevaar = (naam, titel, tekst, actie) => h("button.gevaar.breed", {
-        type: "button", onclick: () => vraag(titel, tekst, naam, actie)
+        type: "button", disabled: !mag("beheer"), onclick: () => vraag(titel, tekst, naam, actie)
     }, naam);
 
     $("#beheer").replaceChildren(
@@ -700,13 +730,13 @@ function tekenBeheer(){
         h("h3", null, "Dienst"),
         h("p.hint", null, "Wist de meldingen, de notities, het logboek en de tellers. De ploegen en burgers blijven staan en de nummering begint opnieuw bij #1."),
         h("button.breed", { type: "button", onclick: () => zetStart(true) }, "Naar het startscherm"),
-        gevaar("Nieuwe dienst starten", "Nieuwe dienst starten?", "Alle meldingen, notities, het logboek en de tellers worden gewist. Kopieer eerst je verslag als je het nog nodig hebt.", Bord.nieuweDienst),
+        gevaar("Nieuwe dienst starten", "Nieuwe dienst starten?", "Alle meldingen, notities, het logboek en de tellers worden gewist. Kopieer eerst je verslag als je het nog nodig hebt.", ["nieuweDienst"]),
         h("hr"),
         h("h3", null, "Opruimen"),
         h("p.hint", null, "Elke knop vraagt eerst om een bevestiging."),
-        gevaar("Ploegen verwijderen", "Alle ploegen verwijderen?", "Wie nog op de radio zit, komt vanzelf terug.", Bord.wisPloegen),
-        gevaar("Alle meldingen verwijderen", "Alle meldingen verwijderen?", "Open en afgesloten meldingen verdwijnen. Ploegen op een melding worden terug beschikbaar.", Bord.wisMeldingen),
-        gevaar("Logboek verwijderen", "Logboek verwijderen?", "Alle regels in het logboek verdwijnen. De meldingen blijven staan.", Bord.wisLog)
+        gevaar("Ploegen verwijderen", "Alle ploegen verwijderen?", "Wie nog op de radio zit, komt vanzelf terug.", ["wisPloegen"]),
+        gevaar("Alle meldingen verwijderen", "Alle meldingen verwijderen?", "Open en afgesloten meldingen verdwijnen. Ploegen op een melding worden terug beschikbaar.", ["wisMeldingen"]),
+        gevaar("Logboek verwijderen", "Logboek verwijderen?", "Alle regels in het logboek verdwijnen. De meldingen blijven staan.", ["wisLog"])
     );
 
     /* Met het toetsenbord verder kunnen na een wijziging */
@@ -887,6 +917,387 @@ function tekenProfiel(){
     }
 }
 
+/* ---------- Samenwerken op een gedeeld bord ----------
+   De app van de eigenaar heeft het echte bord, zie samen.js. Een eigen actie tonen we meteen
+   en sturen we op; daarna komt het echte bord terug. deel = { id, klaar, info, radio, undo, laatste, wacht, rev }
+     klaar    er is verbinding en het bord is binnen
+     laatste  het laatste echte bord, wacht = aantal acties onderweg
+   eigenBord = je eigen bord, zolang je op dat van iemand anders werkt. */
+
+const mag = r => !deel || !!deel.klaar && (!deel.info.rechten || deel.info.rechten.includes(r));
+const eigenDeel = () => account && account.borden.find(b => b.eigen);
+
+/* Vraagt iets aan samen.js; een fout komt als melding op het scherm en geeft null */
+async function vraagSamen(naam, data){
+    try{ return await Samen.vraag(naam, data); }
+    catch(e){
+        toast(e.message);
+        return null;
+    }
+}
+
+async function stuurActie(pad, data, undo){
+    const d = deel;
+    d.wacht++;
+    const u = await vraagSamen(pad, data);
+    d.wacht--;
+    if(u) d.rev = u.rev;
+    if(u && undo) d.undoVan = u.rev;
+    if(d === deel) pasBordToe();
+}
+
+/* Zet het echte bord op het scherm, behalve als er nog eigen acties onderweg zijn */
+function pasBordToe(){
+    const l = deel.laatste;
+    if(deel.wacht || !l || l.rev < deel.rev) return;
+    const nieuw = Bord.lees(JSON.stringify(l.bord));
+    if(!nieuw) return;
+    nieuw.shift = bord.shift;
+    if(l.rev === deel.undoVan && profielen.lijst.length) Profiel.ongedaan(profielen, Profiel.merk(bord), nieuw);
+    if(bord.shift) Profiel.verhuis(ik(), bord, nieuw, Date.now());
+    bord = nieuw;
+    Bord.telShift(bord);
+    deel.radio = l.radio;
+    deel.undo = l.undo;
+    radioStand = l.radio === "ok" ? radioOk() : l.radio === "fout" ? { soort: "fout", tekst: "Radio onbereikbaar" } : { soort: "wacht", tekst: "Radio verbinden…" };
+    const eerste = !deel.klaar;
+    deel.klaar = !!deel.info;
+    bewaar();
+    bewaarProfielen();
+    if(eerste){ zetSlot(false); if(!$("#start").hidden) tekenStart(); }
+    teken();
+}
+
+/* Van het bord van iemand anders terug naar je eigen bord; je shift loopt door */
+function pakEigenBord(){
+    if(!eigenBord) return;
+    eigenBord.shift = bord.shift;
+    if(bord.shift) Profiel.verhuis(ik(), bord, eigenBord, Date.now());
+    bord = eigenBord;
+    eigenBord = null;
+}
+
+/* Een gedeeld bord openen; eigen = is het mijn bord? */
+function openDeel(id, eigen){
+    if(eigen) pakEigenBord();
+    else if(!eigenBord) eigenBord = bord;
+    deel = { id, klaar: false, info: null, radio: "wacht", undo: null, laatste: null, wacht: 0, rev: 0 };
+    vorige = [];
+    localStorage.setItem(GEDEELD, JSON.stringify({ id, eigen }));
+    Radio.stop();
+    luister();
+    teken();
+    tekenSamen();
+}
+
+/* Terug naar je eigen bord */
+function sluitDeel(tekst){
+    if(!deel) return;
+    pakEigenBord();
+    deel = null;
+    vorige = [];
+    localStorage.removeItem(GEDEELD);
+    bewaar();
+    bewaarProfielen();
+    if(voorkeur.radio) startRadio();
+    /* Deelde je intussen je eigen bord, dan ga je daar terug naartoe */
+    const mijn = eigenDeel();
+    if(mijn) openDeel(mijn.id, true); else if(account) luister();
+    if(!$("#start").hidden) tekenStart();
+    teken();
+    tekenSamen();
+    if(tekst) toast(tekst);
+}
+
+function luister(){
+    Samen.live(deel && deel.id, {
+        open(){ if(deel) deel.rev = 0; },
+        dicht(){
+            if(!deel || !deel.klaar) return;
+            deel.klaar = false;
+            deel.laatste = null;
+            teken();
+        },
+        ik(data){
+            account = data;
+            tekenUitnodigingen();
+            tekenSamen();
+            tekenBalk();
+        },
+        info(data){
+            if(!deel || deel.id !== data.id) return;
+            const rechten = deel.info && JSON.stringify(deel.info.rechten);
+            deel.info = data;
+            tekenSamen();
+            /* Andere rechten: andere knoppen */
+            if(deel.klaar && JSON.stringify(data.rechten) !== rechten) teken(); else tekenBalk();
+        },
+        bord(data){
+            if(!deel || deel.id !== data.id) return;
+            deel.laatste = data;
+            pasBordToe();
+        },
+        weg(data){
+            if(!deel || deel.id !== data.id) return;
+            const van = "bord" + (data.van ? " van " + data.van : "");
+            if(account) account.borden = account.borden.filter(b => b.id !== data.id);
+            sluitDeel({ zelf: "", verwijderd: "Je werkt niet meer mee op het " + van, vol: "Er werken al te veel mensen op het " + van }[data.reden] ?? "Het " + van + " wordt niet meer gedeeld");
+        }
+    });
+}
+
+function accountWeg(){
+    account = null;
+    sluitDeel();
+    tekenUitnodigingen();
+    tekenSamen();
+}
+
+/* ---------- Samenwerken: account, uitnodigen en link ---------- */
+
+/* na() wordt uitgevoerd zodra je account er is */
+function accountFormulier(na){
+    return h("form.accountForm", { onsubmit: async e => {
+        e.preventDefault();
+        const f = e.target, knop = f.querySelector("[type=submit]");
+        knop.disabled = true;
+        knop.textContent = "Even kijken of de naam vrij is…";
+        const u = await vraagSamen("account", { naam: f.naam.value });
+        knop.disabled = false;
+        knop.textContent = "Account maken";
+        if(!u) return;
+        account = u;
+        luister();
+        tekenUitnodigingen();
+        tekenSamen();
+        if(na) na(); else toast("Account gemaakt: " + account.naam);
+    } },
+        h("label", null, "Gebruikersnaam", h("input", { name: "naam", value: ik() ? ik().naam : "", maxLength: 24, required: true, autocomplete: "off", spellcheck: false })),
+        h("p.hint", null, "Met deze naam kunnen anderen je uitnodigen. Een wachtwoord is niet nodig: je account staat enkel in deze browser."),
+        h("button.hoofd", { type: "submit" }, "Account maken"));
+}
+
+/* Voert iets uit, maar vraagt eerst een account als je er nog geen gebruikt */
+function metAccount(uitleg, actie){
+    if(account) return actie();
+    const v = $("#accountVenster");
+    v.querySelector(".hint").textContent = uitleg;
+    v.querySelector("div").replaceChildren(accountFormulier(() => { v.close(); actie(); }));
+    v.showModal();
+}
+
+const rechtenLijst = gekozen => h("fieldset.rechten", null, h("legend", null, "Wat mag deze persoon doen?"),
+    Acties.RECHTEN.map(r => h("label", null, h("input", { type: "checkbox", name: "recht", value: r.id, checked: gekozen ? gekozen.includes(r.id) : r.aan }), r.naam)),
+    h("p.hint", null, "Vink je niets aan, dan kan de persoon enkel meekijken."));
+
+/* Het venster Deel bord; lid = de rechten van iemand aanpassen */
+function openDeelVenster(lid){
+    const f = $("#deelForm");
+    let soort = lid ? "lid" : "naam";
+    const rechten = rechtenLijst(lid && lid.rechten);
+    const teken = () => {
+        const naam = f.naam && f.naam.value || "";
+        f.replaceChildren(
+            h("h2", null, lid ? "Rechten van " + lid.naam : "Deel bord"),
+            lid ? "" : h("div.deelSoort", null, [["naam", "profiel", "Gebruikersnaam", "Heeft al een account"], ["link", "link", "Link", "Werkt voor iedereen"]].map(([id, beeld, titel, uitleg]) =>
+                h("button", { type: "button", "aria-pressed": String(soort === id), onclick: () => { soort = id; teken(); } }, icoon(beeld), h("b", null, titel), h("small", null, uitleg)))),
+            soort === "naam" ? h("label", null, "Gebruikersnaam van de andere TO", h("input", { name: "naam", value: naam, maxLength: 24, required: true, autocomplete: "off", spellcheck: false })) : "",
+            soort === "link" ? h("p.hint", null, "Iedereen met deze link kan meewerken met de rechten hieronder. Stuur ze dus enkel naar wie je vertrouwt. Een nieuwe link maakt de vorige ongeldig.") : "",
+            rechten,
+            h("div.knoppen", null, h("button", { type: "button", onclick: () => $("#deelVenster").close() }, "Annuleren"),
+                h("button.hoofd", { type: "submit" }, lid ? "Bewaren" : soort === "naam" ? "Uitnodigen" : "Link maken")));
+        if(f.naam) f.naam.focus();
+    };
+    f.onsubmit = async e => {
+        e.preventDefault();
+        const knop = f.querySelector("[type=submit]"), keuze = [...f.querySelectorAll("[name=recht]:checked")].map(i => i.value);
+        const naam = f.naam && f.naam.value;
+        knop.disabled = true;
+        let u = null;
+        if(lid) u = await vraagSamen("rechten", { id: lid.id, rechten: keuze });
+        else if(await beginDelen()) u = soort === "naam" ? await vraagSamen("uitnodigen", { naam, rechten: keuze }) : await vraagSamen("link", { rechten: keuze });
+        knop.disabled = false;
+        if(!u) return;
+        $("#deelVenster").close();
+        if(soort === "naam") toast(u.naam + " krijgt je uitnodiging zodra zijn of haar app open is");
+        if(soort === "link"){ openLade("ladeSamen"); toast("Gelukt. Je kan ze nu kopiëren."); }
+    };
+    teken();
+    $("#deelVenster").showModal();
+}
+
+/* Begin je eigen bord te delen, als dat nog niet zo was */
+async function beginDelen(){
+    if(deel && deel.info && deel.info.eigen) return true;
+    const u = await vraagSamen("deel", { inhoud: eigenBord || bord, radio: voorkeur.radio });
+    if(u) openDeel(u.id, true);
+    return !!u;
+}
+
+async function doeMee(wat){
+    const u = await vraagSamen("mee", wat);
+    if(!u) return;
+    if(wat.code) vergeetLink();
+    if(!deel || deel.id !== u.id) openDeel(u.id, u.eigen);
+    /* Vanaf het startscherm meteen in dienst */
+    if(!$("#start").hidden){ startShift(); naarBord(); }
+    sluitLade();
+}
+
+function tekenDeelKnop(){
+    const k = $("#deelKnop");
+    k.hidden = !deel;
+    if(!deel) return;
+    const n = deel.info ? deel.info.leden.filter(l => l.online).length : 0;
+    k.dataset.stand = deel.klaar ? "ok" : "wacht";
+    k.title = deel.klaar ? (deel.info.eigen ? "Je deelt je bord" : "Bord van " + deel.info.van) + ". Nu online: " + deel.info.leden.filter(l => l.online).map(l => l.naam).join(", ") : "Verbinden met het gedeelde bord";
+    k.querySelector("span").textContent = !deel.klaar ? "Verbinden…" : (deel.info.eigen ? "Gedeeld" : "Bord van " + deel.info.van) + " · " + n;
+}
+
+const isApp = () => matchMedia("(display-mode: standalone)").matches;
+
+function tekenSamen(){
+
+    if($("#lade").hidden) return;
+    const vak = $("#samen");
+    if(!Samen.kan) return vak.replaceChildren(h("p.hint", null, "Deze browser kan niet samenwerken. Gebruik een recente versie van Edge, Chrome of Firefox."));
+    if(!account){
+        /* Niet hertekenen terwijl iemand aan het typen is */
+        if(!vak.querySelector(".accountForm")) vak.replaceChildren(
+            h("p.hint", null, "Werk met een andere TO op hetzelfde bord. Daarvoor hebben jullie allebei een account nodig."),
+            accountFormulier());
+        return;
+    }
+
+    const info = deel && deel.info, knop = (tekst, actie, klasse) => h("button" + (klasse || ""), { type: "button", onclick: actie }, tekst);
+    const code = info && info.link ? info.link.code : "", adres = code && (Samen.linkVan(code) || code), naam = adres === code ? "Code" : "Link";
+    const andere = account.borden.filter(b => !deel || b.id !== deel.id);
+    const rij = l => h("li", null,
+        h("i" + (l.online ? ".online" : ""), { title: l.online ? "Online" : "Niet online" }),
+        h("div", null, h("b", null, l.naam), h("span", null, l.eigenaar ? "Eigenaar" : l.wacht ? "Uitgenodigd" : !l.rechten ? "Werkt mee" : l.rechten.length ? l.rechten.length + " van " + Acties.RECHTEN.length + " rechten" : "Kijkt enkel mee")),
+        info.eigen && !l.eigenaar ? [
+            h("button.icoonKnop", { type: "button", title: "Rechten aanpassen", "aria-label": "Rechten van " + l.naam + " aanpassen", onclick: () => openDeelVenster(l) }, icoon("potlood")),
+            h("button.icoonKnop", { type: "button", title: "Van je bord halen", "aria-label": l.naam + " van je bord halen", onclick: () => vraagSamen("lidweg", { id: l.id }) }, icoon("kruis"))] : null);
+
+    vak.replaceChildren(...[
+        deel && !info ? h("p.hint", null, "Verbinden met het gedeelde bord. Dat lukt enkel als de eigenaar zijn of haar app open heeft.") : null,
+        info ? h("h3", null, info.eigen ? "Je deelt je bord" : "Bord van " + info.van) : null,
+        info ? h("ul.leden", null, info.leden.map(rij)) : null,
+        info && !info.eigen ? h("p.hint", null, info.rechten.length ? "Jij mag: " + Acties.RECHTEN.filter(r => info.rechten.includes(r.id)).map(r => r.naam.toLowerCase()).join(", ") + "." : "Je kan enkel meekijken.") : null,
+        adres ? h("div.deelLink", null, h("label", null, naam + " om mee te werken", h("input", { value: adres, readOnly: true, onfocus: e => e.target.select() })),
+            adres === code ? h("p.hint", null, "De ander vult deze code in bij Menu > Deel bord.") : null,
+            h("div.knoppen", null, knop(naam + " intrekken", () => vraagSamen("link")),
+                knop(naam + " kopiëren", async () => {
+                    try{ await navigator.clipboard.writeText(adres); toast(naam + " gekopieerd"); }catch(e){ toast("Kopiëren mislukt. Selecteer de tekst en druk op Ctrl+C."); }
+                }, ".hoofd"))) : null,
+        !deel ? h("p.hint", null, "Nodig iemand uit met zijn gebruikersnaam, of stuur een link. Je kiest zelf wat die persoon mag doen.") : null,
+        !deel && !eigenDeel() || info && info.eigen ? knop(deel ? "Nog iemand toevoegen" : "Deel bord", () => openDeelVenster(), deel ? ".breed" : ".hoofd.breed") : null,
+        info && info.eigen ? h("p.hint", null, "Hou je app open zolang jullie samenwerken. Sluit je ze, dan kunnen de anderen niets wijzigen tot je terug bent.") : null,
+        info && info.eigen ? knop("Stoppen met delen", () => vraagVrij("Stoppen met delen?", "De anderen kunnen dan niet meer op je bord. Jij werkt gewoon verder met alles wat erop staat.", "Stoppen met delen", () => vraagSamen("stop")), ".gevaar.breed") : null,
+        deel && !(info && info.eigen) ? knop("Dit bord verlaten", async () => {
+            const id = deel.id;
+            await vraagSamen("verlaat", { bord: id });
+            if(deel && deel.id === id) sluitDeel();
+        }, ".breed") : null,
+        andere.length ? [h("h3", null, "Andere borden"), andere.map(b => knop(b.eigen ? "Je eigen bord" : "Bord van " + b.van, () => openDeel(b.id, b.eigen), ".breed"))] : null,
+        h("form.burgerForm", { onsubmit: e => { e.preventDefault(); openCode(e.target.code.value); } },
+            h("label", null, "Link of code gekregen?", h("input", { name: "code", autocomplete: "off", spellcheck: false, required: true, placeholder: "Plak ze hier" })),
+            h("button", { type: "submit" }, "Openen")),
+        h("hr"),
+        h("div.accountRij", null, h("span", null, "Je account: ", h("b", null, account.naam)),
+            knop("Account verwijderen", () => vraagVrij("Account " + account.naam + " verwijderen?", "Je gebruikersnaam komt vrij en je deelt niets meer. Je profiel en je bord blijven staan.", "Account verwijderen", async () => {
+                if(await vraagSamen("accountweg")){ accountWeg(); toast("Account verwijderd"); }
+            }), ".tekstKnop"))
+    ].flat(2).filter(Boolean));
+}
+
+/* Zoals vraag(), maar voor iets dat niet met het bord te maken heeft */
+function vraagVrij(titel, tekst, knop, actie){
+    vraag(titel, tekst, knop);
+    vraagActie = actie;
+}
+
+/* ---------- Samenwerken: kaartjes rechtsboven ---------- */
+
+let link = null;                   /* { code, van } van de link waarmee de app geopend is */
+let installeer = null;             /* de browser kan de app installeren */
+let appGeprobeerd = false;
+addEventListener("beforeinstallprompt", e => { e.preventDefault(); installeer = e; tekenUitnodigingen(); });
+
+function vergeetLink(){
+    link = null;
+    appGeprobeerd = false;
+    tekenUitnodigingen();
+}
+
+/* De link is .../#deel=CODE. De geïnstalleerde app krijgt ze als ?deel=web+tominicad:CODE */
+async function leesLink(){
+    const code = Samen.codeUit(new URLSearchParams(location.search).get("deel") || location.hash.slice(1));
+    if(!code) return;
+    history.replaceState(null, "", location.pathname);
+    link = { code, van: "", fout: "" };
+    tekenUitnodigingen();
+    zoekLink();
+}
+async function zoekLink(){
+    const l = link;
+    l.fout = "";
+    tekenUitnodigingen();
+    try{ l.van = (await Samen.vraag("linkinfo", { code: l.code })).van; }catch(e){ l.fout = e.message; }
+    tekenUitnodigingen();
+}
+/* Een link of code die met de hand geplakt is */
+async function openCode(tekst){
+    const code = Samen.codeUit(tekst);
+    if(!code) return toast("Dit is geen goede link of code");
+    toast("Even zoeken wie dit bord deelt…");
+    await doeMee({ code });
+}
+addEventListener("hashchange", leesLink);
+
+function tekenUitnodigingen(){
+    const kaartje = (van, uitleg, ...knoppen) => h("div.uitnodiging", null, h("b", null, van ? van + " deelt een bord met je" : "Gedeeld bord"), h("p", null, uitleg), h("div.knoppen", null, knoppen));
+    const knop = (tekst, actie, klasse) => h("button" + (klasse || ""), { type: "button", onclick: actie }, tekst);
+    const mee = () => metAccount("Om mee te werken op het bord van " + link.van + " heb je een account nodig.", () => doeMee({ code: link.code }));
+    const lijst = [];
+    if(link && !link.van) lijst.push(link.fout
+        ? kaartje("", link.fout, knop("Sluiten", vergeetLink), knop("Opnieuw proberen", zoekLink, ".hoofd"))
+        : kaartje("", "Even zoeken wie dit bord deelt…"));
+    else if(link) lijst.push(isApp()
+        ? kaartje(link.van, "Wil je het bord openen?", knop("Niet nu", vergeetLink), knop("Bord openen", mee, ".hoofd"))
+        : kaartje(link.van, appGeprobeerd ? "Ging de app niet open? Dan staat ze nog niet op dit toestel." + (installeer ? "" : " Je kan gewoon verder in de browser.") : "Waar wil je het bord openen?",
+            appGeprobeerd && installeer ? knop("App installeren", async () => { const i = installeer; installeer = null; await i.prompt(); tekenUitnodigingen(); })
+                : knop("App openen", () => { appGeprobeerd = true; location.href = "web+tominicad:" + link.code; setTimeout(tekenUitnodigingen, 1500); }),
+            knop("Verder in de browser", mee, ".hoofd")));
+    if(account) account.uitnodigingen.forEach(u => lijst.push(kaartje(u.van, "Wil je samen op dit bord werken?",
+        knop("Weigeren", () => vraagSamen("verlaat", { bord: u.bord })), knop("Bord openen", () => doeMee({ bord: u.bord }), ".hoofd"))));
+    $("#uitnodigingen").replaceChildren(...lijst);
+}
+
+/* Bij het openen van de app: je account en een gedeeld bord van vorige keer weer oppakken */
+async function startSamen(){
+    account = await Samen.start();
+    if(account) luister(); else if(deel) sluitDeel();
+    leesLink();
+    tekenUitnodigingen();
+    tekenSamen();
+}
+
+/* Stond er een gedeeld bord open? Dan meteen wachten op dat bord, niet eerst je eigen bord tonen */
+function herstelDeel(){
+    let g = null;
+    try{ g = JSON.parse(localStorage.getItem(GEDEELD)); }catch(e){}
+    if(!Samen.kan || !g || typeof g.id !== "string") return;
+    if(!g.eigen){
+        eigenBord = bord;
+        bord = Bord.nieuwBord();
+        bord.start = eigenBord.start;
+        bord.shift = eigenBord.shift;
+    }
+    deel = { id: g.id, klaar: false, info: null, radio: "wacht", undo: null, laatste: null, wacht: 0, rev: 0 };
+}
+
+
 /* ---------- Startscherm ---------- */
 
 /* Binnen hetzelfde venster onthouden: na herladen ben je nog in dienst */
@@ -905,7 +1316,9 @@ function zetStart(open){
     sluitLade();
     stopPlaatsen();
     startMet = !!ik();
-    startAnder = startNieuw = startLeeg = false;
+    startAnder = startNieuw = false;
+    /* Na een beëindigde shift zonder open meldingen begin je normaal met een leeg bord */
+    startLeeg = !deel && !bord.shift && !Bord.open(bord).length;
     tekenStart();
     $("#startForm [type=submit]").focus();
 }
@@ -944,7 +1357,8 @@ function tekenStart(){
                 $("#startNaam").focus();
             } }, icoon("plus"), "Nieuw profiel")) : "",
         startMet && (!vorig || startNieuw) ? h("label", null, "Gebruikersnaam", h("input", { id: "startNaam", maxLength: 24, autocomplete: "off", spellcheck: false, required: true })) : "",
-        n ? h("button.schakelaar", { type: "button", role: "switch", "aria-checked": String(startLeeg), onclick: e => {
+        deel ? h("p.hint", null, !deel.klaar ? "Je gedeelde bord wordt geopend." : deel.info.eigen ? "Je gedeelde bord staat klaar." : "Je werkt verder op het bord van " + deel.info.van + ".")
+        : n ? h("button.schakelaar", { type: "button", role: "switch", "aria-checked": String(startLeeg), onclick: e => {
             startLeeg = !startLeeg;
             e.currentTarget.setAttribute("aria-checked", String(startLeeg));
         } }, h("span", null, "Begin met een leeg bord", h("small", null,
@@ -955,6 +1369,7 @@ function tekenStart(){
 
 function startShift(){
     Bord.beginShift(bord, profielen.actief, Date.now(), +localStorage.getItem(GEZIEN));
+    Bord.telShift(bord);
     bewaar();
     tekenBalk();
 }
@@ -970,14 +1385,51 @@ $("#startForm").addEventListener("submit", e => {
         profielGewijzigd();
     }
     startShift();
-    if(startLeeg) doe(Bord.nieuweDienst);
-    if(ik()){ Profiel.begin(ik(), bord, Date.now()); bewaarProfielen(); }
-    zetStart(false);
+    if(startLeeg) doe("nieuweDienst");
+    naarBord();
     toast(ik() ? "Goede dienst, " + ik().naam + "!" : "Goede dienst!", startLeeg);
 });
+function naarBord(){
+    if(ik()){ Profiel.begin(ik(), bord, Date.now()); bewaarProfielen(); }
+    zetStart(false);
+}
 
 const uren = ms => { const m = Math.floor(ms / 60000); return Math.floor(m / 60) + "u" + String(m % 60).padStart(2, "0"); };
 const getal = (n, komma) => n.toLocaleString("nl-BE", { maximumFractionDigits: komma || 0 });
+
+const tegel = (waarde, naam, extra) => h("div", null, h("dt", null, naam), h("dd", null, waarde, extra ? h("small", null, extra) : null));
+
+/* ---------- Dienst beëindigen ---------- */
+
+$("#eindKnop").onclick = () => {
+    const s = Bord.samenvatting(bord, Date.now());
+    if(!s) return;
+    const p = ik();
+    const keer = x => x.naam + " (" + x.aantal + "×)";
+    $("#eindForm h2").textContent = p ? "Je shift, " + p.naam : "Je shift";
+    $("#eindCijfers").replaceChildren(
+        h("p.hint", null, "Van " + Bord.uur(s.begin) + " tot " + Bord.uur(Date.now())),
+        h("dl.cijfers", null,
+            tegel(uren(s.ms), "Duur van je shift"),
+            tegel(getal(s.meldingen), s.meldingen === 1 ? "Melding" : "Meldingen"),
+            tegel(getal(s.ploegen), "Meeste ploegen tegelijk"),
+            tegel(getal(s.open), "Meeste meldingen tegelijk open"),
+            s.gemiddeld !== null ? tegel(getal(s.gemiddeld / 60000) + " min", "Gemiddelde duur van een melding") : null),
+        s.ploeg && s.ploeg.aantal > 1 ? h("p", null, "Meest ingezet: ", h("b", null, keer(s.ploeg))) : "",
+        s.melding && s.melding.aantal > 1 ? h("p", null, "Vaakste melding: ", h("b", null, keer(s.melding))) : "",
+        s.nogOpen ? h("p.eindOpen", null, s.nogOpen === 1 ? "Er staat nog 1 melding open. Ze blijft op het bord staan." : "Er staan nog " + s.nogOpen + " meldingen open. Ze blijven op het bord staan.") : "");
+    $("#eindVenster").showModal();
+    $("#eindForm [type=submit]").focus();
+};
+$("#eindForm").addEventListener("submit", () => {
+    if(ik()){ Profiel.eindig(ik(), bord, Date.now()); bewaarProfielen(); }
+    bord.shift = null;
+    vorige = [];                   /* ongedaan maken zou de oude shift terugbrengen */
+    bewaar();
+    teken();
+    zetStart(true);
+    toast("Dienst beëindigd. Bedankt voor je inzet!");
+});
 
 function tekenStatistiek(){
 
@@ -989,7 +1441,6 @@ function tekenStatistiek(){
         return;
     }
     const s = Profiel.statistiek(p);
-    const tegel = (waarde, naam, extra) => h("div", null, h("dt", null, naam), h("dd", null, waarde, extra ? h("small", null, extra) : null));
 
     $("#statistiek").replaceChildren(
         h("h3", null, "Totaal van " + p.naam),
@@ -1024,12 +1475,13 @@ const form = $("#meldingForm");
 function openMelding(m, ploegIds){
 
     sluitMenu();
+    if(!mag("meldingen")) return toast("Dit mag je niet op het bord van " + deel.info.van);
     bewerkt = m ? m.id : null;
     form.reset();
     form.querySelector("h2").textContent = m ? Bord.kort(m) + " bewerken" : "Nieuwe melding";
     form.querySelector("[type=submit]").textContent = m ? "Wijzigingen bewaren" : "Melding starten";
     $("#sjablonen").hidden = !!m;
-    $("#formPloegen").hidden = !!m;
+    $("#formPloegen").hidden = !!m || !mag("slepen");
     form.prio.value = String(m ? m.prio : 2);
 
     if(m){
@@ -1107,9 +1559,9 @@ form.plek.addEventListener("input", plekHint);
 form.addEventListener("submit", () => {
     const g = { titel: form.titel.value, plek: form.plek.value, info: form.info.value, prio: +form.prio.value,
         diensten: dienstenZelf ? aangevinkt("dienst") : [], burgers: aangevinkt("burger") };
-    if(bewerkt){ doe(b => Bord.wijzigMelding(b, bewerkt, g)); return; }
+    if(bewerkt){ doe("wijzigMelding", bewerkt, g); return; }
     g.ploegen = aangevinkt("ploeg");
-    doe(b => Bord.maakMelding(b, g));
+    doe("maakMelding", g);
 });
 
 $("#sjablonen").append(...Bord.SJABLONEN.map(([titel, prio]) => h("button", { type: "button", onclick: () => {
@@ -1137,44 +1589,49 @@ $("#aflopen").append(...Bord.AFLOPEN.map(a => h("button", { type: "button", oncl
 sluitForm.addEventListener("submit", () => {
     const m = Bord.melding(bord, sluitId);
     if(!m) return;
-    doe(b => Bord.sluit(b, sluitId, sluitForm.afloop.value));
-    toast(Bord.kort(m) + " afgesloten", true);
+    if(doe("sluit", sluitId, sluitForm.afloop.value)) toast(Bord.kort(m) + " afgesloten", true);
 });
 
-/* na: wordt altijd uitgevoerd als het venster sluit, ook bij annuleren */
+/* actie: [naam, ...args] voor doe(). na: wordt altijd uitgevoerd als het venster sluit, ook bij annuleren */
 let vraagActie = null, vraagNa = null;
 function vraag(titel, tekst, knop, actie, na){
     const f = $("#vraagForm");
     f.querySelector("h2").textContent = titel;
     f.querySelector("p").textContent = tekst;
     f.querySelector("[type=submit]").textContent = knop;
-    vraagActie = () => { doe(actie); toast("Klaar: " + knop.toLowerCase(), true); };
+    vraagActie = () => { if(doe(...actie)) toast("Klaar: " + knop.toLowerCase(), true); };
     vraagNa = na;
     $("#vraagVenster").showModal();
 }
 $("#vraagForm").addEventListener("submit", () => vraagActie());
 $("#vraagVenster").addEventListener("close", () => { if(vraagNa) vraagNa(); });
 
-$("#verslagKnop").onclick = async () => {
+["#verslagKnop", "#eindVerslag"].forEach(k => { $(k).onclick = async () => {
     let tekst = "Gekopieerd";
     try{ await navigator.clipboard.writeText(Bord.verslag(bord)); }catch(e){ tekst = "Kopiëren mislukt"; }
-    $("#verslagKnop span").textContent = tekst;
-    setTimeout(() => { $("#verslagKnop span").textContent = "Verslag kopiëren"; }, 2000);
-};
+    $(k + " span").textContent = tekst;
+    setTimeout(() => { $(k + " span").textContent = "Verslag kopiëren"; }, 2000);
+}; });
 
 document.querySelectorAll("[data-sluit]").forEach(k => { k.onclick = () => k.closest("dialog").close(); });
 
 
 /* ---------- Radio ---------- */
 
+/* Op een gedeeld bord haalt de app van de eigenaar de radiolijst op, zie samen.js */
+const radioAan = () => deel ? deel.radio !== "uit" : voorkeur.radio;
+function radioOk(){
+    const n = bord.ploegen.filter(p => p.radio && !p.radioWeg).length;
+    return { soort: "ok", tekst: n ? n + (n === 1 ? " ploeg" : " ploegen") + " op de radio" : "Niemand op de radio" };
+}
+
 function startRadio(){
     radioStand = { soort: "wacht", tekst: "Radio verbinden…" };
     Radio.start({
         gebruikers: lijst => {
             const wijziging = Bord.syncRadio(bord, lijst);
-            const n = bord.ploegen.filter(p => p.radio && !p.radioWeg).length;
-            radioStand = { soort: "ok", tekst: n ? n + (n === 1 ? " ploeg" : " ploegen") + " op de radio" : "Niemand op de radio" };
-            if(wijziging){ bewaar(); teken(); } else tekenBalk();
+            radioStand = radioOk();
+            if(wijziging){ Bord.telShift(bord); bewaar(); teken(); } else tekenBalk();
         },
         fout: f => {
             console.warn("Radio:", f);
@@ -1184,6 +1641,11 @@ function startRadio(){
     });
 }
 $("#radioKnop").onclick = () => {
+    if(deel){
+        if(!deel.klaar || !deel.info.eigen) toast("Enkel de eigenaar van het bord kan de radio aan- of uitzetten");
+        else vraagSamen("radio", { aan: !radioAan() });
+        return;
+    }
     voorkeur.radio = !voorkeur.radio;
     bewaarVoorkeur();
     if(voorkeur.radio) startRadio(); else Radio.stop();
@@ -1195,13 +1657,15 @@ $("#radioKnop").onclick = () => {
 
 $("#inmeldForm").addEventListener("submit", e => {
     e.preventDefault();
-    const u = doe(b => Bord.inmelden(b, $("#inmeld").value));
+    const u = doe("inmelden", $("#inmeld").value);
+    if(!u) return;
     if(u.bestaand.length) toast(u.bestaand.join(", ") + (u.bestaand.length > 1 ? " staan" : " staat") + " al op het bord");
     $("#inmeld").value = "";
 });
 $("#burgerForm").addEventListener("submit", e => {
     e.preventDefault();
-    const u = doe(b => Bord.burgersToevoegen(b, $("#burgerNaam").value));
+    const u = doe("burgersToevoegen", $("#burgerNaam").value);
+    if(!u) return;
     if(u.bestaand.length) toast(u.bestaand.join(", ") + (u.bestaand.length > 1 ? " staan" : " staat") + " al bij de burgers");
     $("#burgerNaam").value = "";
 });
@@ -1209,6 +1673,7 @@ $("#zoek").addEventListener("input", tekenPloegen);
 $("#nieuwKnop").onclick = () => openMelding(null);
 $("#undoKnop").onclick = ongedaan;
 $("#ladeKnop").onclick = () => $("#lade").hidden ? openLade() : sluitLade();
+$("#deelKnop").onclick = () => $("#lade").hidden || !$("#ladeSamen").open ? openLade("ladeSamen") : sluitLade();
 $("#profielKnop").onclick = () => $("#lade").hidden || !$("#ladeProfiel").open ? openLade("ladeProfiel") : sluitLade();
 document.addEventListener("fullscreenchange", tekenLade);
 $("#allePins").onclick = toonAlles;
@@ -1219,14 +1684,14 @@ document.querySelectorAll(".tabs button").forEach(b => { b.onclick = () => b.dat
 
 /* Een ploeg terug op het bord laten vallen = beschikbaar (pauze blijft pauze).
    Van een melding afgesleept, dan mag je ze eender waar naast de melding laten vallen. */
-dropDoel($("#ploegen"), pid => doe(b => Bord.haalAf(b, pid)));
-dropDoel($("#scherm"), pid => doe(b => Bord.haalAf(b, pid)), () => vanMelding);
+dropDoel($("#ploegen"), pid => doe("haalAf", pid));
+dropDoel($("#scherm"), pid => doe("haalAf", pid), () => vanMelding);
 /* Op de kop "Meldingen" laten vallen = nieuwe melding met die ploeg */
 dropDoel($("#meldingenKop"), pid => { teken(); openMelding(null, [pid]); });
 
 document.addEventListener("pointerdown", e => {
     if(!$("#menu").hidden && !e.target.closest("#menu")) sluitMenu();
-    if(!$("#lade").hidden && !e.target.closest("#lade, #ladeKnop, #profielKnop, #menu, dialog, #toast")) sluitLade();
+    if(!$("#lade").hidden && !e.target.closest("#lade, #ladeKnop, #profielKnop, #menu, dialog, #toast, #uitnodigingen")) sluitLade();
 });
 
 document.addEventListener("keydown", e => {
@@ -1261,7 +1726,8 @@ window.addEventListener("storage", e => {
         if(!$("#start").hidden){ startMet = !!ik(); tekenStart(); }
         return;
     }
-    if(e.key !== OPSLAG || !e.newValue) return;
+    if(e.key === GEDEELD) return location.reload();
+    if(deel || e.key !== OPSLAG || !e.newValue) return;
     const nieuw = Bord.lees(e.newValue);
     if(nieuw){ bord = nieuw; vorige = []; teken(); }
 });
@@ -1279,6 +1745,7 @@ let geteld = 0;                    /* wanneer de tijd van de dienst laatst bijge
 
 /* ---------- Start ---------- */
 
+herstelDeel();
 Indeling.start({
     stand: voorkeur.indeling,
     zichtbaar: id => id !== "kaart" || voorkeur.kaart,
@@ -1293,7 +1760,8 @@ else if(!bord.shift) startShift();
 new ResizeObserver(() => { if(kolommen() !== kolommenNu) teken(); }).observe($("#meldingen"));
 tik();
 setInterval(tik, 1000);
-if(voorkeur.radio) startRadio();
+if(voorkeur.radio && !deel) startRadio();
+if(Samen.kan) startSamen();
 if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => {});
 
 })();

@@ -6,6 +6,8 @@
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
+  "launch_handler": { "client_mode": "navigate-existing" },
+  "protocol_handlers": [{ "protocol": "web+tominicad", "url": "./index.html?deel=%s" }],
   "background_color": "#0b1526",
   "theme_color": "#0b1526",
   "icons": [

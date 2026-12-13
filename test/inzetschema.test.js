@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Inzet } = require("../web/js/inzetschema.js");
 const { Bord } = require("../web/js/bord.js");
+const { Roepnummers } = require("../web/js/roepnummers.js");
 
 /* "SANTO*3 WYCAN*2" → ploegen */
 function maak(tekst, spelers = 1){
@@ -65,6 +66,20 @@ test("FALCON en EAGLE tellen als AE, en vol is precies het maximum", () => {
     const p = maak("SANTO*8 FALCON");
     assert.ok(!Inzet.omschakelen(p, p[8]).includes("AE"));
     assert.equal(regel(maak("SANTO*2"), "WYCAN").vol, false, "0 van 0 is niet vol");
+});
+
+test("tags: de soort van een politieploeg, behalve bij SANTO en WYCAN", () => {
+    const tags = (naam, ...kenmerken) => Inzet.tagsVan({ naam, dienst: Roepnummers.dienstVoor(naam, "Politie"), tags: kenmerken });
+    assert.deepEqual(tags("SANTO-12"), []);
+    assert.deepEqual(tags("WYCAN-3"), []);
+    assert.deepEqual(tags("SANTO-12", "TO", "SIGNA"), ["TO", "SIGNA"]);
+    assert.deepEqual(tags("CANINE-1"), ["K9"]);
+    assert.deepEqual(tags("K9-1"), ["K9"]);
+    assert.deepEqual(tags("FALCON-2", "TO"), ["FALCON", "TO"]);
+    assert.deepEqual(tags("SIGNA-1", "SIGNA"), ["SIGNA"], "nooit dubbel");
+    for(const naam of ["PIT-01", "ZW-01", "OFF-3", "DEP2K-212"]) assert.deepEqual(tags(naam), [], naam);
+    assert.deepEqual(tags("COBRA"), [], "de naam zegt het al");
+    assert.deepEqual(tags("12"), []);
 });
 
 test("SIGNA telt ook als kenmerk achter een ander roepnummer", () => {

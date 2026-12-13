@@ -60,7 +60,8 @@ function nieuwBord(){
     return { versie: 2, volgnr: 0, start: Date.now(), ploegen: [], meldingen: [], log: [], tellingen: {}, burgers: [], shift: null };
 }
 
-/* De shift van de TO: { wie: id van het profiel of null, begin }.
+/* De shift van de TO: { wie: id van het profiel of null, begin, ploegen, open }.
+   ploegen en open = het meeste tegelijk, zie telShift. Na het beëindigen is ze null.
    Ze loopt door tot een nieuwe dienst, een andere TO, of als de app 4 uur dicht was.
    gezien = wanneer de app laatst open stond */
 function beginShift(bord, wie, nu, gezien){
@@ -320,7 +321,7 @@ function voorstel(bord, diensten){
 function maakMelding(bord, g){
 
     const m = {
-        id: id(), nr: ++bord.volgnr,
+        id: g.id || id(), nr: ++bord.volgnr,
         titel: String(g.titel || "").trim() || "Melding",
         plek: String(g.plek || "").trim(),
         prio: [1, 2, 3].includes(g.prio) ? g.prio : 2,
@@ -410,7 +411,7 @@ function nieuweDienst(bord){
     bord.burgers.forEach(x => { x.aantal = 0; });
     bord.volgnr = 0;
     bord.start = Date.now();
-    if(bord.shift) bord.shift.begin = bord.start;
+    if(bord.shift) bord.shift = { wie: bord.shift.wie, begin: bord.start };
     log(bord, "dienst", "Nieuwe dienst gestart");
 }
 
@@ -508,6 +509,41 @@ function syncRadio(bord, gebruikers){
 
 const uur = (t) => new Date(t).toLocaleTimeString("nl-BE", { hour: "2-digit", minute: "2-digit" });
 
+/* Onthoudt het meeste ploegen en open meldingen tegelijk; na elke wijziging van het bord */
+function telShift(bord){
+    const s = bord.shift;
+    if(!s) return;
+    s.ploegen = Math.max(s.ploegen || 0, bord.ploegen.filter(p => !p.radioWeg).length);
+    s.open = Math.max(s.open || 0, open(bord).length);
+}
+
+/* Wie of wat het vaakst voorkomt: { naam, aantal }, of null */
+function vaakst(namen){
+    const n = new Map();
+    namen.forEach(x => n.set(x, (n.get(x) || 0) + 1));
+    const top = [...n].sort((a, b) => b[1] - a[1])[0];
+    return top ? { naam: top[0], aantal: top[1] } : null;
+}
+
+/* De cijfers van de shift, voor als de TO zijn dienst beëindigt.
+   Enkel meldingen die tijdens de shift gestart zijn; nogOpen telt het hele bord. */
+function samenvatting(bord, nu){
+    if(!bord.shift) return null;
+    const lijst = bord.meldingen.filter(m => m.start >= bord.shift.begin);
+    const dicht = lijst.filter(m => m.eind);
+    return {
+        begin: bord.shift.begin,
+        ms: nu - bord.shift.begin,
+        meldingen: lijst.length,
+        nogOpen: open(bord).length,
+        ploegen: bord.shift.ploegen || 0,
+        open: bord.shift.open || 0,
+        gemiddeld: dicht.length ? dicht.reduce((som, m) => som + m.eind - m.start, 0) / dicht.length : null,
+        ploeg: vaakst(lijst.flatMap(m => m.betrokken)),
+        melding: vaakst(lijst.map(m => m.titel))
+    };
+}
+
 function verslag(bord){
 
     const lijst = bord.meldingen.slice().sort((a, b) => a.nr - b.nr);
@@ -532,7 +568,7 @@ function verslag(bord){
 
 uit.Bord = {
     DIENSTEN, STATUS, SJABLONEN, AFLOPEN,
-    nieuwBord, lees, beginShift, ploeg, melding, ploegenVan, open, kort, plekTekst, uur,
+    id, nieuwBord, lees, beginShift, telShift, samenvatting, ploeg, melding, ploegenVan, open, kort, plekTekst, uur,
     inmelden, uitmelden, zetStatus, haalAf, koppel, telling, zetTelling, dienstenVoor, dienstenVan, voorstel,
     burger, burgersToevoegen, zetBurger, zetBurgerAantal, burgerWeg, burgersVan,
     maakMelding, wijzigMelding, notitie, sluit, heropen, nieuweDienst, wisMeldingen, wisPloegen, wisLog,

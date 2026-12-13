@@ -265,3 +265,31 @@ test("de shift loopt door, tot een nieuwe dienst, een andere TO of 4 uur dicht",
     Bord.nieuweDienst(b);
     assert.deepEqual(b.shift, { wie: "tom", begin: b.start });
 });
+
+test("samenvatting van de shift", () => {
+    const MINUUT = 60000;
+    const b = Bord.nieuwBord();
+    assert.equal(Bord.samenvatting(b, 0), null);
+    Bord.inmelden(b, "SANTO-1, SANTO-2, WYCAN-1");
+    const [s1, s2] = b.ploegen;
+    const oud = Bord.maakMelding(b, { titel: "Van voor de shift" });
+    Bord.beginShift(b, null, Date.now(), 0);
+    const begin = b.shift.begin;
+    oud.start = begin - MINUUT;
+    assert.deepEqual(Object.values(Bord.samenvatting(b, begin)), [begin, 0, 0, 1, 0, 0, null, null, null], "lege shift");
+
+    const a = Bord.maakMelding(b, { titel: "Brand", ploegen: [s1.id] });
+    const c = Bord.maakMelding(b, { titel: "Brand", ploegen: [s2.id] });
+    Bord.telShift(b);
+    Bord.sluit(b, a.id);
+    Bord.sluit(b, c.id);
+    a.eind = a.start + 10 * MINUUT;
+    c.eind = c.start + 20 * MINUUT;
+    Bord.maakMelding(b, { titel: "Overval", ploegen: [s1.id] });
+    Bord.wisPloegen(b);
+    Bord.telShift(b);
+
+    const u = Bord.samenvatting(b, begin + 90 * MINUUT);
+    assert.deepEqual([u.ms, u.meldingen, u.nogOpen, u.ploegen, u.open, u.gemiddeld], [90 * MINUUT, 3, 2, 3, 3, 15 * MINUUT]);
+    assert.deepEqual([u.ploeg, u.melding], [{ naam: "SANTO-1", aantal: 2 }, { naam: "Brand", aantal: 2 }]);
+});

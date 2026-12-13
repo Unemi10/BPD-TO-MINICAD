@@ -6,37 +6,43 @@
 const ADRES = "https://beta.belgiepd.be/api/v1/sonoran-radio/users";
 const ELKE_MS = 12000;
 
-let timer = null, ronde = 0;
+/* Elk hun eigen: het gewone bord en een gedeeld bord (samen.js) mogen elkaar niet stilleggen */
+function maak(){
 
-/* bij.gebruikers(lijst) bij een antwoord, bij.fout(tekst) als het misloopt */
-function start(bij){
+    let timer = null, ronde = 0;
 
-    stop();
-    const mijn = ronde;
+    /* bij.gebruikers(lijst) bij een antwoord, bij.fout(tekst) als het misloopt */
+    function start(bij){
 
-    const haal = async () => {
-        let data = null, fout = "";
-        try{
-            const antwoord = await fetch(ADRES, {
-                headers: { Accept: "application/json" }, signal: AbortSignal.timeout(10000)
-            });
-            if(!antwoord.ok) throw new Error("HTTP " + antwoord.status);
-            data = await antwoord.json();
-            if(!data || !Array.isArray(data.users)) throw new Error("onverwacht antwoord");
-        }catch(e){
-            fout = String(e && e.message || e);
-        }
-        if(mijn !== ronde) return;          /* intussen gestopt */
-        timer = setTimeout(haal, ELKE_MS);
-        if(fout) bij.fout(fout); else bij.gebruikers(data.users);
-    };
-    haal();
+        stop();
+        const mijn = ronde;
+
+        const haal = async () => {
+            let data = null, fout = "";
+            try{
+                const antwoord = await fetch(ADRES, {
+                    headers: { Accept: "application/json" }, signal: AbortSignal.timeout(10000)
+                });
+                if(!antwoord.ok) throw new Error("HTTP " + antwoord.status);
+                data = await antwoord.json();
+                if(!data || !Array.isArray(data.users)) throw new Error("onverwacht antwoord");
+            }catch(e){
+                fout = String(e && e.message || e);
+            }
+            if(mijn !== ronde) return;          /* intussen gestopt */
+            timer = setTimeout(haal, ELKE_MS);
+            if(fout) bij.fout(fout); else bij.gebruikers(data.users);
+        };
+        haal();
+    }
+
+    function stop(){
+        ronde++;
+        clearTimeout(timer);
+    }
+
+    return { start, stop };
 }
 
-function stop(){
-    ronde++;
-    clearTimeout(timer);
-}
-
-window.Radio = { start, stop };
+window.Radio = Object.assign(maak(), { maak });
 })();

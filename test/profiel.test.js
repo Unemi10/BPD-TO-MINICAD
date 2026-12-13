@@ -127,3 +127,14 @@ test("zonder profiel wordt er niets bijgehouden", () => {
     melding(0);
     assert.equal(cijfers().diensten, 0);
 });
+
+test("na beëindigen is het een nieuwe dienst, ook op hetzelfde bord", () => {
+    const { bord, p, melding, cijfers } = opstelling();
+    Profiel.begin(p, bord, 0);
+    melding(MIN);
+    Profiel.eindig(p, bord, 2 * MIN);
+    assert.deepEqual([cijfers().diensten, cijfers().ms], [1, 2 * MIN]);
+    assert.equal(Profiel.tel(p, bord, 3 * MIN), false, "de tijd loopt niet verder");
+    Profiel.begin(p, bord, 4 * MIN);
+    assert.deepEqual([cijfers().diensten, cijfers().meldingen], [2, 1]);
+});

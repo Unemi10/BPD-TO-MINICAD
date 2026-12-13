@@ -37,6 +37,19 @@ const WOORDEN = { interventie: "interventie-eenheden", santo: "SANTO-ploegen", e
 /* "SANTO-12" → "SANTO", "AE-T 2" → "AE" */
 const roepVan = (p) => ((/^[A-Z.]+/i.exec(p.naam) || [""])[0]).toUpperCase().replace(/\./g, "");
 
+/* De kleine tags onder de naam van een ploeg: eerst haar soort, dan de kenmerken
+   van de radio (TO, R, SIGNA). Enkel politie krijgt een soort,
+   behalve de gewone ploegen (ZONDER_TAG).
+   Een andere tekst dan de roepnaam? Zet ze in TAG_NAAM. */
+const ZONDER_TAG = ["SANTO", "WYCAN"];
+const TAG_NAAM = { CANINE: "K9", K: "K9" };
+
+function tagsVan(p){
+    const roep = roepVan(p), soort = TAG_NAAM[roep] || roep;
+    const eigen = p.dienst === "Politie" && soort && soort !== p.naam && !ZONDER_TAG.includes(roep) ? [soort] : [];
+    return [...new Set(eigen.concat(p.tags))];
+}
+
 const isVan = (p, regel) => roepVan(p) === regel.roep || (regel.ook || []).includes(roepVan(p)) || (!!regel.kenmerk && p.tags.includes(regel.kenmerk));
 
 function stand(ploegen){
@@ -91,6 +104,6 @@ function overzicht(ploegen){
     return tel(ploegen).map(r => Object.assign(r, { kan: kan.has(r.roep) }));
 }
 
-uit.Inzet = { SCHEMA, stand, tel, omschakelen, overzicht, roepVan };
+uit.Inzet = { SCHEMA, stand, tel, omschakelen, overzicht, roepVan, tagsVan };
 
 })(typeof module !== "undefined" ? module.exports : window);

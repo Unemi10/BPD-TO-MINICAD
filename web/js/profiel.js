@@ -4,11 +4,11 @@
      { actief: id of null, laatst: id of null, lijst: [profiel, ...] }
      laatst   het laatst gebruikte profiel, ook als je nu zonder profiel werkt
      profiel  { id, naam, discord, foto, thema, achtergrond: { soort, kleur }, diensten }
-     dienst   { bord, begin, actie, gezien, ms, ploegen, open, meldingen: { id: titel } }
+     dienst   { bord, begin, actie, gezien, ms, ploegen, open, meldingen: { id: titel }, klaar }
    De achtergrondfoto staat apart (app.js), zodat ze niet telkens mee bewaard wordt.
 
    Een dienst telt vanaf "Ga in dienst als TO" of de eerste actie op het bord. Ze eindigt bij
-   "Nieuwe dienst starten", of als er 4 uur niets meer gebeurde.
+   "Dienst beëindigen" (klaar), "Nieuwe dienst starten", of als er 4 uur niets meer gebeurde.
    De tijd loopt zolang de app open staat, tot een uur na de laatste actie. */
 (function(uit){
 "use strict";
@@ -106,7 +106,14 @@ const merk = bord => ({ start: bord.start, ids: bord.meldingen.map(m => m.id) })
 
 function dienstVan(p, bord, nu){
     const d = p.diensten.filter(x => x.bord === bord.start).pop();
-    return d && nu - d.actie <= NIEUW_NA ? d : null;
+    return d && !d.klaar && nu - d.actie <= NIEUW_NA ? d : null;
+}
+
+function eindig(p, bord, nu){
+    const d = dienstVan(p, bord, nu);
+    if(!d) return;
+    tel(p, bord, nu);
+    d.klaar = true;
 }
 
 /* Elke minuut en bij elke actie. Geeft true als er iets te bewaren is. */
@@ -119,6 +126,12 @@ function tel(p, bord, nu){
     d.ploegen = Math.max(d.ploegen, bord.ploegen.filter(x => !x.radioWeg).length);
     d.open = Math.max(d.open, bord.meldingen.filter(m => !m.eind).length);
     return true;
+}
+
+/* Naar een ander bord tijdens een shift (samenwerken): het blijft dezelfde dienst */
+function verhuis(p, van, naar, nu){
+    const d = p && van.start !== naar.start && dienstVan(p, van, nu);
+    if(d && !dienstVan(p, naar, nu)) d.bord = naar.start;
 }
 
 /* In dienst gaan: verder met de dienst die nog loopt, of een nieuwe */
@@ -176,6 +189,6 @@ function statistiek(p){
     };
 }
 
-uit.Profiel = { THEMAS, lees, actief, laatst, maak, hernoem, wijzig, kies, verwijder, merk, tel, begin, actie, ongedaan, statistiek };
+uit.Profiel = { THEMAS, lees, actief, laatst, maak, hernoem, wijzig, kies, verwijder, merk, tel, verhuis, begin, eindig, actie, ongedaan, statistiek };
 
 })(typeof module !== "undefined" ? module.exports : window);
