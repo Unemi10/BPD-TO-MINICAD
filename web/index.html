@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0b1526">
+<meta name="theme-color" content="#071426">
 <title>TO-MiniCAD</title>
 <link rel="icon" href="img/icon-192.png">
 <link rel="manifest" href="manifest.json">
@@ -37,9 +37,6 @@
     <symbol id="i-Ambulance" viewBox="0 0 24 24"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/></symbol>
     <symbol id="i-Brandweer" viewBox="0 0 24 24"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.4-.5-2-1-3-1.1-2.1-.2-4.1 2-6 .5 2.5 2 4.9 4 6.5s3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.2.4-2.3 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></symbol>
     <symbol id="i-Depannage" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/></symbol>
-    <symbol id="i-uit" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
-    <symbol id="i-samen" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></symbol>
-    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19"/></symbol>
     <symbol id="i-klok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
     <symbol id="i-profiel" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
     <symbol id="i-statistiek" viewBox="0 0 24 24"><path d="M5 20v-7M12 20V4M19 20v-11"/></symbol>
@@ -47,14 +44,13 @@
 </svg>
 
 <header class="balk">
-    <div class="merk"><img src="img/icon-192.png" alt="" width="36" height="36"><h1>TO-MiniCAD</h1></div>
+    <div class="merk"><img src="img/icon-192.png" alt="" width="36" height="36"><div><h1>TO-MiniCAD</h1><small>Terreinondersteuning</small></div></div>
     <div class="tellers" id="tellers"></div>
     <div class="balkRechts">
-        <button id="deelKnop" class="radio" type="button" hidden><i></i><span></span></button>
         <button id="radioKnop" class="radio" type="button" title="Radio aan of uit"><i></i><span></span></button>
         <button id="undoKnop" class="icoonKnop" type="button" title="Ongedaan maken (Ctrl+Z)" aria-label="Ongedaan maken"><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg></button>
         <button id="kaartKnop" class="icoonKnop" type="button" title="Kaart tonen of verbergen (K)" aria-label="Kaart"><svg class="ic" aria-hidden="true"><use href="#i-kaart"/></svg></button>
-        <span id="shift" hidden><svg class="ic" aria-hidden="true"><use href="#i-klok"/></svg><small>Shift</small><b></b><button id="eindKnop" class="icoonKnop" type="button" title="Dienst beëindigen" aria-label="Dienst beëindigen"><svg class="ic" aria-hidden="true"><use href="#i-uit"/></svg></button></span>
+        <span id="shift" hidden><svg class="ic" aria-hidden="true"><use href="#i-klok"/></svg><small>Shift</small><b></b></span>
         <time id="klok"></time>
         <button id="profielKnop" type="button" hidden></button>
         <button id="ladeKnop" class="icoonKnop" type="button" aria-expanded="false" aria-controls="lade" title="Menu: logboek, ploeg toevoegen, burgers, profiel, statistieken en beheer" aria-label="Menu"><svg class="ic" aria-hidden="true"><use href="#i-menu"/></svg></button>
@@ -121,10 +117,6 @@
                 <ul id="burgers"></ul>
             </div>
         </details>
-        <details name="lade" id="ladeSamen">
-            <summary><svg class="ic" aria-hidden="true"><use href="#i-samen"/></svg>Deel bord</summary>
-            <div class="ladeInhoud" id="samen"></div>
-        </details>
         <details name="lade" id="ladeProfiel">
             <summary><svg class="ic" aria-hidden="true"><use href="#i-profiel"/></svg>Profiel</summary>
             <div class="ladeInhoud" id="profiel"></div>
@@ -180,22 +172,6 @@
     </form>
 </dialog>
 
-<dialog id="deelVenster"><form id="deelForm"></form></dialog>
-
-<dialog id="accountVenster">
-    <h2>Account</h2>
-    <p class="hint"></p>
-    <div></div>
-</dialog>
-
-<dialog id="eindVenster">
-    <form method="dialog" id="eindForm">
-        <h2></h2>
-        <div id="eindCijfers"></div>
-        <div class="knoppen"><button type="button" id="eindVerslag"><svg class="ic" aria-hidden="true"><use href="#i-kopie"/></svg><span>Verslag kopiëren</span></button><button type="button" data-sluit>Verder werken</button><button class="hoofd" type="submit">Dienst beëindigen</button></div>
-    </form>
-</dialog>
-
 <section id="start" aria-label="Startscherm" hidden>
     <form id="startForm">
         <img src="img/icon-192.png" alt="" width="84" height="84">
@@ -208,19 +184,14 @@
 
 <div id="vensterLicht" hidden></div>
 <div id="menu" class="menu" hidden></div>
-<div id="uitnodigingen" aria-live="polite"></div>
-<div id="toast" role="status" popover="manual" hidden></div>
+<div id="toast" role="status" hidden></div>
 
 <script src="js/postcodes.js"></script>
 <script src="js/roepnummers.js"></script>
 <script src="js/bord.js"></script>
-<script src="js/acties.js"></script>
 <script src="js/inzetschema.js"></script>
 <script src="js/profiel.js"></script>
 <script src="js/radio.js"></script>
-<script src="js/gastheer.js"></script>
-<script src="js/net.js"></script>
-<script src="js/samen.js"></script>
 <script src="js/kaart.js"></script>
 <script src="js/indeling.js"></script>
 <script src="js/app.js"></script>
