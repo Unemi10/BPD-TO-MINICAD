@@ -327,10 +327,11 @@ function ploegKaartje(p){
         /* Deze regel staat er altijd, ook leeg: zo zijn alle vakjes even groot */
         h("span.ploegTags", null, tags.map(t => h("small", null, t)),
             p.radioWeg ? h("span.ploegWeg", null, "Niet op de radio") : null,
-            p.notitie ? h("span.ploegNotitie", null, p.notitie) : null),
-        h("span.ploegInfo", null, spelers,
-            klein ? h("span.statusTekst", null, status) : null, teller(p.sinds)),
-        klein ? null : h("span.statusTekst", null, status));
+            p.notitie ? h("span.ploegNotitie", null, p.notitie) : null,
+            klein ? null : teller(p.sinds)),
+        ...(klein
+            ? [h("span.ploegInfo", null, spelers, h("span.statusTekst", null, status), teller(p.sinds))]
+            : [voorkeur.spelers ? spelers || h("span.spelers") : null, h("span.statusTekst", null, status)]));
 
     /* De teller is een eigen knop naast het kaartje: een knop in een knop kan niet */
     const n = Bord.telling(bord, p.naam), uitleg = p.naam + " had " + aantalMeldingen(n) + ". Klik om aan te passen.";
@@ -419,7 +420,7 @@ function tekenMeldingen(){
 }
 
 /* Hoeveel meldingen passen er naast elkaar? */
-const MELDING_BREED = 310;
+const MELDING_BREED = 290;
 let kolommenNu = 1;
 const kolommen = () => Math.max(1, Math.floor(($("#meldingen").clientWidth + 10) / (MELDING_BREED + 10)));
 
@@ -464,7 +465,7 @@ function meldingKaart(m){
         h("footer", null,
             !mag("meldingen") ? null : plek ? pinKnop(m) : h("button", { type: "button", onclick: () => plaatsOpKaart(m) }, icoon("pin"), "Zet op kaart"),
             mag("meldingen") && h("button.icoonKnop", { type: "button", title: "Bewerken", "aria-label": Bord.kort(m) + " bewerken", onclick: () => openMelding(m) }, icoon("potlood")),
-            mag("sluiten") && h("button", { type: "button", onclick: () => openSluit(m) }, icoon("vink"), "Afsluiten")));
+            mag("sluiten") && h("button.sluit", { type: "button", onclick: () => openSluit(m) }, icoon("vink"), "Afsluiten")));
 
     return dropDoel(kaart, pid => doe("koppel", pid, m.id));
 }
@@ -767,6 +768,7 @@ const gezicht = p => h("span.gezicht", { "aria-hidden": "true" }, p.foto ? h("im
 function tekenProfielKnop(){
     const p = ik(), k = $("#profielKnop");
     k.hidden = !p;
+    deelFoto();
     if(!p) return;
     k.title = "Profiel van " + p.naam;
     k.setAttribute("aria-label", k.title);
@@ -1144,14 +1146,44 @@ async function doeMee(wat){
     sluitLade();
 }
 
+/* Je profielfoto, klein, voor wie met jou op een bord werkt */
+let gedeeldeFoto = "";
+function deelFoto(){
+    const foto = ik() && ik().foto || "";
+    if(!Samen.kan || foto === gedeeldeFoto) return;
+    gedeeldeFoto = foto;
+    if(!foto) return vraagSamen("foto", { foto: "" });
+    const beeld = new Image();
+    beeld.onload = () => {
+        if(foto !== gedeeldeFoto) return;          /* intussen alweer een andere */
+        const doek = h("canvas", { width: 80, height: 80 });
+        doek.getContext("2d").drawImage(beeld, 0, 0, 80, 80);
+        vraagSamen("foto", { foto: doek.toDataURL("image/jpeg", .8) });
+    };
+    beeld.src = foto;
+}
+
+/* In de bovenbalk: van wie het bord is, en de foto's van iedereen die nu online is */
+const GEZICHTEN_MAX = 5;
+let gezichtenNu = "";
 function tekenDeelKnop(){
     const k = $("#deelKnop");
     k.hidden = !deel;
     if(!deel) return;
-    const n = deel.info ? deel.info.leden.filter(l => l.online).length : 0;
+    const leden = deel.klaar ? deel.info.leden.filter(l => l.online) : [];
     k.dataset.stand = deel.klaar ? "ok" : "wacht";
-    k.title = deel.klaar ? (deel.info.eigen ? "Je deelt je bord" : "Bord van " + deel.info.van) + ". Nu online: " + deel.info.leden.filter(l => l.online).map(l => l.naam).join(", ") : "Verbinden met het gedeelde bord";
-    k.querySelector("span").textContent = !deel.klaar ? "Verbinden…" : (deel.info.eigen ? "Gedeeld" : "Bord van " + deel.info.van) + " · " + n;
+    k.title = deel.klaar ? (deel.info.eigen ? "Je deelt je bord" : "Bord van " + deel.info.van) + ". Nu online: " + leden.map(l => l.naam).join(", ") : "Verbinden met het gedeelde bord";
+    k.querySelector("span").textContent = !deel.klaar ? "Verbinden…" : deel.info.eigen ? "Gedeeld" : "Bord van " + deel.info.van;
+    /* Enkel hertekenen als er iets wijzigt, anders knipperen de foto's */
+    const nu = JSON.stringify(leden.map(l => [l.naam, l.foto]));
+    if(nu === gezichtenNu) return;
+    gezichtenNu = nu;
+    const past = leden.length > GEZICHTEN_MAX ? GEZICHTEN_MAX - 1 : leden.length;
+    k.querySelector(".gezichten").replaceChildren(...leden.slice(0, past).map(l => {
+        const g = gezicht(l);
+        g.title = l.naam + (l.eigenaar ? " (eigenaar)" : "");
+        return g;
+    }), leden.length > past ? h("span.gezicht.meer", { title: leden.slice(past).map(l => l.naam).join(", ") }, "+" + (leden.length - past)) : "");
 }
 
 const isApp = () => matchMedia("(display-mode: standalone)").matches;
@@ -1276,6 +1308,7 @@ function tekenUitnodigingen(){
 
 /* Bij het openen van de app: je account en een gedeeld bord van vorige keer weer oppakken */
 async function startSamen(){
+    deelFoto();
     account = await Samen.start();
     if(account) luister(); else if(deel) sluitDeel();
     leesLink();

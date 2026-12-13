@@ -13,6 +13,7 @@
      info, bord           wie er meewerkt, en het bord zelf
      doe, antwoord        een actie, en of ze gelukt is
      hoi                  af en toe een teken van leven, met het nummer van het bord
+     foto                 een andere profielfoto
      verlaat, wakker      ik stop ermee; de eigenaar is terug */
 (function(uit){
 "use strict";
@@ -33,6 +34,8 @@ const TIJD = { antwoord: 3000, zoek: 2500, hoi: 20000, kwijt: 130000, bewaar: 30
 
 const naamWoord = (naam) => "naam:" + Gastheer.schoonNaam(naam).toLowerCase();
 const linkWoord = (code) => "link:" + code;
+/* Een foto van iemand anders: enkel een kleine, echte afbeelding */
+const schoneFoto = (v) => typeof v === "string" && v.length < 15000 && /^data:image\/(jpeg|png|webp);base64,[\w+/=]+$/.test(v) ? v : "";
 
 function maakSamen({ opslag, vervoer, radio, tijd = TIJD }){
 
@@ -51,6 +54,8 @@ function maakSamen({ opslag, vervoer, radio, tijd = TIJD }){
     const zoekers = new Set();     /* { naam, klaar(pub) } */
     const gedaan = new Map();      /* vraagnummer → antwoord, voor als een vraag twee keer komt */
     const klokken = [];
+    let mijnFoto = "";             /* kleine profielfoto, voor de anderen op het bord */
+    const fotos = new Map();       /* pub van een lid → foto; wordt nergens bewaard */
 
     const slaap = (ms) => new Promise(r => setTimeout(r, ms));
     const isOnline = (lid) => Date.now() - (online.get(lid.pub) || 0) < tijd.kwijt;
@@ -82,10 +87,16 @@ function maakSamen({ opslag, vervoer, radio, tijd = TIJD }){
 
     /* ---------- Als gastheer ---------- */
 
+    /* Wie er meewerkt, met de foto van wie online is */
+    function infoVoor(lid){
+        const info = gast.info(lid, isOnline);
+        info.leden.filter(l => l.online).forEach(l => { l.foto = l.eigenaar ? mijnFoto : fotos.get(gast.lidMet(l.id).pub) || ""; });
+        return info;
+    }
     function stuurInfo(){
         if(!gast) return;
-        if(ikKijk()) bij("info", gast.info(null, isOnline));
-        binnen().forEach(l => post.stuur(l.pub, { w: "info", info: gast.info(l, isOnline) }));
+        if(ikKijk()) bij("info", infoVoor(null));
+        binnen().forEach(l => post.stuur(l.pub, { w: "info", info: infoVoor(l) }));
     }
     function stuurBord(){
         bewaarGast();
@@ -133,6 +144,7 @@ function maakSamen({ opslag, vervoer, radio, tijd = TIJD }){
             catch(e){ return post.stuur(van, { w: "weg", bord: d.bord, reden: "vol" }); }
             if(!nieuw) return stuurWeg(van, d.bord, gast && gast.stand.id === d.bord ? "verwijderd" : "gestopt");
             online.set(van, Date.now());
+            fotos.set(van, schoneFoto(d.foto));
             bewaarGast();
             stuurInfo();
             return post.stuur(van, { w: "bord", stand: gast.bordVoor(nieuw, radioStand) });
@@ -143,7 +155,13 @@ function maakSamen({ opslag, vervoer, radio, tijd = TIJD }){
             if(!weg) return;
             gast.weg(weg.id);
             online.delete(van);
+            fotos.delete(van);
             bewaarGast();
+            return stuurInfo();
+        }
+        if(d.w === "foto"){
+            if(!lid) return;
+            fotos.set(van, schoneFoto(d.foto));
             return stuurInfo();
         }
         if(!lid) return stuurWeg(van, d.bord, gast && gast.stand.id === d.bord ? "verwijderd" : "gestopt");
@@ -181,7 +199,7 @@ function maakSamen({ opslag, vervoer, radio, tijd = TIJD }){
         const v = verbinding;
         if(!v) return;
         const b = mijnBord(v.id);
-        if(b && !v.binnen && post.leeft()) post.stuur(v.pub, { w: "mee", bord: v.id, naam: account.naam, code: b.code });
+        if(b && !v.binnen && post.leeft()) post.stuur(v.pub, { w: "mee", bord: v.id, naam: account.naam, code: b.code, foto: mijnFoto });
     }
     function verbroken(){
         if(!verbinding || !verbinding.binnen) return;
@@ -213,7 +231,7 @@ function maakSamen({ opslag, vervoer, radio, tijd = TIJD }){
         if(d.w === "antwoord" && wachters.has(d.nr)) wachters.get(d.nr)(d);
         if(d.w === "info" && d.info && d.info.id === v.id){
             const rechten = (Array.isArray(d.info.rechten) ? d.info.rechten : []).map(String);
-            const leden = (Array.isArray(d.info.leden) ? d.info.leden : []).slice(0, 20).map(l => ({ id: String(l.id), naam: String(l.naam).slice(0, 24), eigenaar: !!l.eigenaar, online: !!l.online }));
+            const leden = (Array.isArray(d.info.leden) ? d.info.leden : []).slice(0, 20).map(l => ({ id: String(l.id), naam: String(l.naam).slice(0, 24), eigenaar: !!l.eigenaar, online: !!l.online, foto: schoneFoto(l.foto) }));
             bij("info", { id: v.id, van: mijnBord(v.id).van, eigen: false, rechten, leden, link: null });
         }
         if(d.w === "bord" && d.stand && d.stand.id === v.id && Number.isFinite(d.stand.rev)){
@@ -278,7 +296,7 @@ function maakSamen({ opslag, vervoer, radio, tijd = TIJD }){
             uitnodigingen = uitnodigingen.filter(u => u.bord !== d.bord || u.pub !== van);
             return toonIk();
         }
-        if(["mee", "verlaat", "doe"].includes(d.w) || d.w === "hoi" && gast && d.bord === gast.stand.id) return alsGastheer(van, d);
+        if(["mee", "verlaat", "doe", "foto"].includes(d.w) || d.w === "hoi" && gast && d.bord === gast.stand.id) return alsGastheer(van, d);
         if(d.w === "hoi" && !(verbinding && verbinding.pub === van)) return stuurWeg(van, d.bord, "gestopt");
         alsGast(van, d);
     }
@@ -335,6 +353,13 @@ function maakSamen({ opslag, vervoer, radio, tijd = TIJD }){
 
     const VRAGEN = {
         ik: () => ikInfo(),
+        /* Je kleine profielfoto, of "" */
+        async foto({ foto }){
+            mijnFoto = schoneFoto(foto);
+            stuurInfo();
+            if(verbinding) post.stuur(verbinding.pub, { w: "foto", bord: verbinding.id, foto: mijnFoto });
+            return {};
+        },
         async account({ naam }){
             naam = Gastheer.schoonNaam(naam);
             if(account) throw new Error("Je hebt al een account");
@@ -357,6 +382,7 @@ function maakSamen({ opslag, vervoer, radio, tijd = TIJD }){
             post = account = verbinding = luister = null;
             uitnodigingen = [];
             online.clear();
+            fotos.clear();
             schrijf(ACCOUNT, null);
             return {};
         },
@@ -403,6 +429,7 @@ function maakSamen({ opslag, vervoer, radio, tijd = TIJD }){
             const lid = eigen().weg(id);
             if(lid.pub) post.stuur(lid.pub, lid.wacht ? { w: "nodigweg", bord: gast.stand.id } : { w: "weg", bord: gast.stand.id, reden: "verwijderd" });
             online.delete(lid.pub);
+            fotos.delete(lid.pub);
             stuurBord();
             stuurInfo();
             return {};
@@ -468,7 +495,7 @@ function maakSamen({ opslag, vervoer, radio, tijd = TIJD }){
             return { rev: gast.stand.rev };
         }
     };
-    const ZONDER_ACCOUNT = ["ik", "account", "linkinfo"];
+    const ZONDER_ACCOUNT = ["ik", "foto", "account", "linkinfo"];
 
     async function vraag(naam, data){
         if(!account && !ZONDER_ACCOUNT.includes(naam)) throw new Error("Maak eerst een account");
@@ -485,7 +512,7 @@ function maakSamen({ opslag, vervoer, radio, tijd = TIJD }){
         toonIk();
         if(ikKijk()){
             bij("open");
-            bij("info", gast.info(null, isOnline));
+            bij("info", infoVoor(null));
             return bij("bord", gast.bordVoor(null, radioStand));
         }
         const b = bord && mijnBord(bord);

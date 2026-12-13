@@ -8,8 +8,8 @@
   "display": "standalone",
   "launch_handler": { "client_mode": "navigate-existing" },
   "protocol_handlers": [{ "protocol": "web+tominicad", "url": "./index.html?deel=%s" }],
-  "background_color": "#0b1526",
-  "theme_color": "#0b1526",
+  "background_color": "#071426",
+  "theme_color": "#071426",
   "icons": [
     { "src": "img/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "img/icon-512.png", "sizes": "512x512", "type": "image/png" }

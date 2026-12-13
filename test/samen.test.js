@@ -107,6 +107,15 @@ test("uitnodigen per naam: de ander krijgt een melding en werkt live mee", async
     assert.equal(bord.meldingen[0].titel, "Brand");
     assert.equal(bord.log[0].door, "Els");
 
+    /* Iedereen ziet elkaars foto, en enkel een echte afbeelding */
+    const foto = "data:image/jpeg;base64,AAAA", andere = "data:image/png;base64,BBBB";
+    await els.vraag("foto", { foto });
+    await jan.wacht("info", d => d.leden[1] && d.leden[1].foto === foto);
+    await jan.vraag("foto", { foto: andere });
+    assert.equal((await els.wacht("info", d => d.leden[0].foto === andere)).leden[1].foto, foto);
+    await els.vraag("foto", { foto: "https://spion.example/x.png" });
+    await jan.wacht("info", d => d.leden[0].foto === andere && d.leden[1].foto === "");
+
     /* Geen recht om te slepen; na een wijziging van Jan wel */
     const sleep = { bord: id, naam: "koppel", args: [bord.ploegen[1].id, bord.meldingen[0].id] };
     await assert.rejects(els.vraag("actie", sleep), /mag je niet/);
