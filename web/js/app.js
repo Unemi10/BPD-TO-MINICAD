@@ -16,7 +16,8 @@ let account = null, deel = null, eigenBord = null;
 /* Keuzes van deze gebruiker, los van het bord. indeling: zie indeling.js */
 let voorkeur = {
     radio: true, kaart: true, indeling: null,
-    compact: false, autoCompact: true, licht: false, perRoepnaam: false, spelers: true, inzet: true
+    compact: false, autoCompact: true, licht: false, perRoepnaam: false, spelers: true, inzet: true,
+    donkereKaart: false
 };
 const COMPACT_VANAF = 24;
 try{ Object.assign(voorkeur, JSON.parse(localStorage.getItem(VOORKEUR))); }catch(e){}
@@ -591,6 +592,23 @@ function zetSlot(open){
     k.setAttribute("aria-pressed", String(open));
     k.replaceChildren(icoon(open ? "open" : "dicht"));
     teken();
+}
+
+/* Lichte of donkere kaart. Beide beelden zijn even groot en liggen precies op elkaar,
+   dus de pins blijven op hun plek. Het nieuwe beeld wordt eerst geladen: geen flits. */
+const KAART_BEELD = { licht: "img/kaart.jpg", donker: "img/kaartdonker.jpg" };
+function zetKaartModus(){
+    const donker = !!voorkeur.donkereKaart;
+    const k = $("#kaartModus");
+    k.title = donker ? "Donkere kaart. Klik voor de lichte kaart." : "Lichte kaart. Klik voor de donkere kaart.";
+    k.setAttribute("aria-label", "Donkere kaart");
+    k.setAttribute("aria-pressed", String(donker));
+    k.replaceChildren(icoon(donker ? "zon" : "maan"));
+    const beeld = $("#kaartBeeld"), bron = KAART_BEELD[donker ? "donker" : "licht"];
+    if(beeld.getAttribute("src") === bron) return;
+    const laad = new Image();
+    laad.onload = laad.onerror = () => { if(!!voorkeur.donkereKaart === donker) beeld.src = bron; };
+    laad.src = bron;
 }
 
 function pinKnop(m){
@@ -1749,6 +1767,7 @@ $("#profielKnop").onclick = () => $("#lade").hidden || !$("#ladeProfiel").open ?
 document.addEventListener("fullscreenchange", tekenLade);
 $("#allePins").onclick = toonAlles;
 $("#slotKnop").onclick = () => zetSlot(!slotOpen);
+$("#kaartModus").onclick = () => { voorkeur.donkereKaart = !voorkeur.donkereKaart; bewaarVoorkeur(); zetKaartModus(); };
 $("#kaartKnop").onclick = () => { voorkeur.kaart = !voorkeur.kaart; bewaarVoorkeur(); stopPlaatsen(); tekenBalk(); };
 $("#kaartHint button").onclick = stopPlaatsen;
 document.querySelectorAll(".tabs button").forEach(b => { b.onclick = () => b.dataset.tab === "kaart" ? toonKaart() : zetTab(b.dataset.tab); });
@@ -1826,6 +1845,7 @@ pasThemaToe();
 tekenProfielKnop();
 Kaart.start({ bijPin: toonMelding, bijSleep: vraagPin });
 zetSlot(false);
+zetKaartModus();
 if(!sessionStorage.getItem(IN_DIENST)) zetStart(true);
 else if(!bord.shift) startShift();
 new ResizeObserver(() => { if(kolommen() !== kolommenNu) teken(); }).observe($("#meldingen"));
