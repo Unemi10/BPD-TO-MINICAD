@@ -208,6 +208,12 @@ button:not(.icoonKnop, .kruis) > .ic { width: 16px; height: 16px; margin-right: 
 
 /* ---------- Indeling ---------- */
 .tabs { display: none; }
+/* Beheer > Radio: keuze van de server en de sleutel */
+.radioServer { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-bottom: 10px; }
+.radioServer button { padding: 7px; }
+.radioServer button[aria-pressed=true] { background: var(--blauw); border-color: var(--blauw); color: var(--opBlauw); font-weight: 600; }
+.radioSleutel { display: grid; gap: 5px; margin-bottom: 8px; font-weight: 600; }
+.radioFout { color: var(--roodLicht); }
 /* De plaats en grootte van elk venster zet indeling.js */
 main { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 .vak {
