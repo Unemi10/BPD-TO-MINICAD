@@ -22,6 +22,7 @@ Belangrijke puntjes waar je doorheen het project rekening mee moet houden:
 - `js/app.js`: het scherm. Acties van de TO lopen via `doe("naam", ...args)` (zie `acties.js`), dat regelt bewaren, ongedaan maken en versturen. `doe` geeft `false` als het niet mocht. Wijzig het bord nooit rechtstreeks. Toon knoppen enkel als `mag("recht")` waar is.
 - `js/indeling.js`: de vensters verslepen en van grootte veranderen (een boom van verdelingen, zoals in TO-MINICAD).
 - `js/kaart.js`, `js/radio.js`, `js/postcodes.js`: kaart met pins, radiolijst ophalen, plek per postcode.
+- Radio: de nieuwe radio van BelgiëPD (`GET /api/v1/radio/users`, Bearer-sleutel met recht `radio-users:read`). Servers Beta en Main staan in `SERVERS` in `radio.js`. De sleutel vult de TO in onder Beheer > Radio en staat enkel in `localStorage` (`toMinicad.radio`). Zet NOOIT een sleutel in de code of de repo: de repo is openbaar. Welke kanalen van de nieuwe radio meetellen, staat in `NIEUWE_RADIO_KANALEN` in `bord.js` (leeg = iedereen behalve burgers).
 - Het menu rechts (`#lade`): Logboek, Manueel ploeg toevoegen, Burgers, Profiel, Statistieken en Beheer, naar het voorbeeld van TO-MINICAD. Nieuwe instellingen horen onder Beheer, niet in de bovenbalk.
 - De kaart vult altijd haar venster, zonder leeg vlak ernaast. Enkel Hele kaart en Alle meldingen mogen verder uitzoomen.
 - Het startscherm (`#start`, `zetStart` in `app.js`) komt bij het openen van de app, niet na herladen (`sessionStorage`). De rest van het scherm is dan `inert`. De foto is `web/img/start.webp`, met altijd een navy waas.
