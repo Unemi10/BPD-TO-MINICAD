@@ -19,6 +19,8 @@ test("profiel maken, hernoemen, wisselen en verwijderen", () => {
     const s = Profiel.lees(null);
     assert.equal(Profiel.actief(s), null, "zonder profiel kan ook");
     assert.equal(Profiel.maak(s, "   "), null);
+    assert.equal(Profiel.maak(s, "Jo"), null);
+    assert.match(Profiel.naamFout(s, "T<b>m"), /3 tot 24/);
     const tom = Profiel.maak(s, "  Tom  Peeters ");
     assert.equal(tom.naam, "Tom Peeters");
     assert.equal(Profiel.maak(s, "tom peeters"), null, "een naam bestaat maar één keer");
@@ -31,6 +33,21 @@ test("profiel maken, hernoemen, wisselen en verwijderen", () => {
     Profiel.kies(s, tom.id);
     Profiel.verwijder(s, tom.id);
     assert.deepEqual([Profiel.actief(s), s.lijst.length], [null, 1]);
+});
+
+test("een account van vroeger en een profiel worden één", () => {
+    const naam = (s, account) => { Profiel.voegSamen(s, account); return Profiel.actief(s) && Profiel.actief(s).naam; };
+    const oud = (...namen) => Profiel.lees(JSON.stringify({ actief: namen[0] && "0", lijst: namen.map((n, i) => ({ id: String(i), naam: n, diensten: [] })) }));
+    assert.equal(naam(oud(), "Jan"), "Jan", "nog geen profiel: er komt er een met de naam van het account");
+    assert.equal(naam(oud("Tom"), "Jan"), "Tom", "de naam van het profiel gaat voor");
+    const kort = oud("Jo");
+    assert.deepEqual([naam(kort, "Johan"), kort.lijst.length], ["Johan", 1], "een te korte naam wordt die van het account");
+    const zonder = oud("Tom", "Jan");
+    Profiel.kies(zonder, null);
+    assert.equal(naam(zonder, "jan"), "Jan");
+    Profiel.kies(zonder, null);
+    assert.deepEqual([naam(zonder, "Els"), zonder.lijst.length], ["Jan", 2], "het laatst gebruikte profiel");
+    assert.equal(naam(oud(), "x"), null);
 });
 
 test("het laatst gebruikte profiel blijft onthouden, ook zonder profiel", () => {

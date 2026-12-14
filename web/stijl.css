@@ -749,10 +749,10 @@ button.breed, .schakelaar { width: 100%; min-height: 42px; padding: 8px 14px; te
 /* ---------- Samenwerken ---------- */
 .tekstKnop { justify-self: start; padding: 2px 4px; font-size: 13px; color: var(--zacht); background: none; border-color: transparent; text-decoration: underline; text-underline-offset: 3px; }
 .tekstKnop:hover { color: var(--tekst); border-color: transparent; }
-.accountForm, #samen { display: grid; gap: 12px; }
-.accountForm label, .deelLink label { font-weight: 600; }
-.accountForm input, .deelLink input { margin-top: 4px; font-weight: 400; }
-#accountVenster .hint { margin: 6px 0 14px; }
+.naamForm, #samen { display: grid; gap: 12px; }
+.naamForm label, .deelLink label { font-weight: 600; }
+.naamForm input, .deelLink input { margin-top: 4px; font-weight: 400; }
+#naamVenster .hint { margin: 6px 0 14px; }
 .leden { display: grid; gap: 6px; }
 .leden li { display: flex; align-items: center; gap: 10px; min-height: 40px; }
 .leden li > i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--zacht); opacity: .6; }
@@ -761,7 +761,7 @@ button.breed, .schakelaar { width: 100%; min-height: 42px; padding: 8px 14px; te
 .leden li b, .leden li span { display: block; }
 .leden li span { color: var(--zacht); font-size: 13px; }
 .deelLink { display: grid; gap: 8px; }
-.accountRij { display: flex; align-items: center; justify-content: space-between; gap: 10px; overflow-wrap: anywhere; }
+.naamRij { display: flex; align-items: center; justify-content: space-between; gap: 10px; overflow-wrap: anywhere; }
 .deelSoort { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .deelSoort button { display: grid; justify-items: center; gap: 2px; padding: 12px 8px; border-radius: var(--hoek); }
 .deelSoort button > .ic { width: 24px; height: 24px; margin: 0 0 4px; color: var(--zacht); }

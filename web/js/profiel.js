@@ -1,4 +1,5 @@
 /* PROFIEL.JS — profielen en statistieken, zonder scherm. Een profiel is nooit verplicht.
+   De naam van je profiel is ook je naam op een gedeeld bord (samen.js): er is er maar één.
 
    Alles blijft in deze browser:
      { actief: id of null, laatst: id of null, lijst: [profiel, ...] }
@@ -31,7 +32,9 @@ const GAT = 3 * MIN;               /* langer niet gezien = de app stond dicht */
 
 const id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const schoon = (tekst, max) => String(tekst || "").replace(/\s+/g, " ").trim().slice(0, max).trim();
-const zelfde = (a, b) => a.toLowerCase() === b.toLowerCase();
+const schoonNaam = v => schoon(String(v || "").normalize("NFC"), 24);
+const zelfde = (a, b) => schoonNaam(a).toLowerCase() === schoonNaam(b).toLowerCase();
+const goedeNaam = v => /^[\p{L}\p{N}._ -]{3,24}$/u.test(v);
 
 
 /* ---------- Profielen ---------- */
@@ -59,22 +62,42 @@ const geldigeDienst = d => !!d && ["bord", "begin", "actie", "gezien", "ms", "pl
 const actief = s => s.lijst.find(p => p.id === s.actief) || null;
 const laatst = s => s.lijst.find(p => p.id === s.laatst) || s.lijst[0] || null;
 
-/* Geeft null als er geen naam is of als die al bestaat */
+const metNaam = (s, naam) => s.lijst.find(p => zelfde(p.naam, naam)) || null;
+
+/* Wat er mis is met een naam, of "". p = het profiel dat die naam krijgt, als het al bestaat */
+function naamFout(s, naam, p){
+    if(!goedeNaam(schoonNaam(naam))) return "Kies een naam van 3 tot 24 letters of cijfers";
+    const al = metNaam(s, naam);
+    return al && al !== p ? "Er bestaat al een profiel met die naam" : "";
+}
+
+/* Geeft null als de naam niet kan, zie naamFout */
 function maak(s, naam){
-    naam = schoon(naam, 24);
-    if(!naam || s.lijst.some(p => zelfde(p.naam, naam))) return null;
+    if(naamFout(s, naam)) return null;
+    naam = schoonNaam(naam);
     const p = { id: id(), naam, discord: "", foto: "", thema: "navy", achtergrond: { soort: "geen", kleur: "#2f6fe4" }, diensten: [] };
     s.lijst.push(p);
     s.actief = s.laatst = p.id;
     return p;
 }
 
-/* Geeft false als de naam leeg is of al bij een ander profiel hoort */
+/* Geeft false als de naam niet kan, zie naamFout */
 function hernoem(s, p, naam){
-    naam = schoon(naam, 24);
-    if(!naam || s.lijst.some(x => x !== p && zelfde(x.naam, naam))) return false;
-    p.naam = naam;
+    if(naamFout(s, naam, p)) return false;
+    p.naam = schoonNaam(naam);
     return true;
+}
+
+/* Vroeger had je om te delen een apart account met een eigen naam. Zorgt dat er een profiel
+   actief is waarmee je verder kan delen. De naam van je profiel gaat voor. */
+function voegSamen(s, accountNaam){
+    const p = actief(s);
+    if(p && goedeNaam(p.naam) || !goedeNaam(schoonNaam(accountNaam))) return;
+    const al = metNaam(s, accountNaam), vorig = laatst(s);
+    if(al) kies(s, al.id);
+    else if(p) hernoem(s, p, accountNaam);
+    else if(vorig && goedeNaam(vorig.naam)) kies(s, vorig.id);
+    else maak(s, accountNaam);
 }
 
 function wijzig(p, w){
@@ -189,6 +212,6 @@ function statistiek(p){
     };
 }
 
-uit.Profiel = { THEMAS, lees, actief, laatst, maak, hernoem, wijzig, kies, verwijder, merk, tel, verhuis, begin, eindig, actie, ongedaan, statistiek };
+uit.Profiel = { THEMAS, schoonNaam, zelfde, goedeNaam, naamFout, metNaam, voegSamen, lees, actief, laatst, maak, hernoem, wijzig, kies, verwijder, merk, tel, verhuis, begin, eindig, actie, ongedaan, statistiek };
 
 })(typeof module !== "undefined" ? module.exports : window);

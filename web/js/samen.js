@@ -6,7 +6,7 @@
    De app vraagt iets met vraag("naam", { ... }) en luistert met live(bord, bij).
 
    Berichten tussen de apps (data.w = wat):
-     zoek, hier           iemand vinden met een gebruikersnaam
+     zoek, hier           iemand vinden met zijn naam
      link, linkhier       wie deelt er met deze link?
      nodig, nodigweg      uitnodiging, en ze terug intrekken
      mee, weg             op het bord willen; niet (meer) welkom
@@ -22,7 +22,11 @@ const in_node = typeof module !== "undefined";
 const Gastheer = (in_node ? require("./gastheer.js") : window).Gastheer;
 const Net = (in_node ? require("./net.js") : window).Net;
 
-const ACCOUNT = "toMinicad.account";        /* { naam, pub, priv, borden: [{ id, van, pub, code }] } */
+/* Waarmee je deelt: { naam, pub, priv, borden: [{ id, van, pub, code }], nog, bezet, profiel }
+     naam     altijd die van je profiel, zie zetNaam. De sleutel hoort bij deze browser en blijft dezelfde
+     nog      nog na te kijken of niemand anders zo heet; bezet = iemand anders heet zo
+     profiel  true = van na het samenvoegen van account en profiel */
+const ACCOUNT = "toMinicad.account";
 const GASTHEER = "toMinicad.gastheer";      /* je eigen gedeelde bord */
 
 /* Webadres waar de app staat, voor de links. Leeg = het adres waarop je ze nu open hebt.
@@ -77,7 +81,7 @@ function maakSamen({ opslag, vervoer, radio, tijd = TIJD }){
     /* ---------- Naar het scherm ---------- */
 
     const ikInfo = () => account ? {
-        naam: account.naam,
+        naam: account.naam, bezet: !!account.bezet,
         uitnodigingen: uitnodigingen.map(u => ({ bord: u.bord, van: u.van })),
         borden: (gast ? [{ id: gast.stand.id, van: account.naam, eigen: true }] : []).concat(account.borden.map(b => ({ id: b.id, van: b.van, eigen: false })))
     } : null;
@@ -232,7 +236,10 @@ function maakSamen({ opslag, vervoer, radio, tijd = TIJD }){
         if(d.w === "info" && d.info && d.info.id === v.id){
             const rechten = (Array.isArray(d.info.rechten) ? d.info.rechten : []).map(String);
             const leden = (Array.isArray(d.info.leden) ? d.info.leden : []).slice(0, 20).map(l => ({ id: String(l.id), naam: String(l.naam).slice(0, 24), eigenaar: !!l.eigenaar, online: !!l.online, foto: schoneFoto(l.foto) }));
-            bij("info", { id: v.id, van: mijnBord(v.id).van, eigen: false, rechten, leden, link: null });
+            /* De eigenaar kan intussen anders heten */
+            const b = mijnBord(v.id), eigenaar = leden.find(l => l.eigenaar);
+            if(eigenaar && eigenaar.naam !== b.van && Gastheer.goedeNaam(eigenaar.naam)){ b.van = eigenaar.naam; bewaarAccount(); }
+            bij("info", { id: v.id, van: b.van, eigen: false, rechten, leden, link: null });
         }
         if(d.w === "bord" && d.stand && d.stand.id === v.id && Number.isFinite(d.stand.rev)){
             v.rev = d.stand.rev;
@@ -324,10 +331,10 @@ function maakSamen({ opslag, vervoer, radio, tijd = TIJD }){
         return gast;
     };
     const metSleutel = async () => {
-        /* Zonder account heb je toch een sleutel nodig, bv. om te zien wie een link deelt */
+        /* Zonder naam heb je toch een sleutel nodig, bv. om te zien wie een link deelt */
         if(post) return;
-        const s = account || lees(ACCOUNT + ".nieuw") || await Net.nieuweSleutel();
-        if(!account) schrijf(ACCOUNT + ".nieuw", { pub: s.pub, priv: s.priv });
+        const s = lees(ACCOUNT + ".nieuw") || await Net.nieuweSleutel();
+        schrijf(ACCOUNT + ".nieuw", { pub: s.pub, priv: s.priv });
         await maakPost(s);
     };
     let sleutel = null;
@@ -336,7 +343,7 @@ function maakSamen({ opslag, vervoer, radio, tijd = TIJD }){
         post = await Net.maakPost(sleutel, { bericht: ontvang, stand }, vervoer);
     }
     function ontvang(b){
-        /* Nog geen account: enkel het antwoord op een zoektocht */
+        /* Nog geen naam: enkel het antwoord op een zoektocht */
         if(account) return bericht(b);
         const d = b.data, w = d.w === "hier" ? naamWoord(d.naam) : d.w === "linkhier" ? linkWoord(d.code) : "";
         [...zoekers].filter(z => z.woord === w).forEach(z => z.klaar({ pub: b.van, bord: String(d.bord), van: Gastheer.schoonNaam(d.naam) }));
@@ -348,7 +355,79 @@ function maakSamen({ opslag, vervoer, radio, tijd = TIJD }){
         verbind();
         wekLeden();
         zoekGenodigden();
+        kijkNaam();
     }
+
+    /* Je naam op een gedeeld bord is die van je profiel; "" = zonder naam werken, dan rust het delen.
+       Een andere naam is nog altijd dezelfde persoon: je borden en de mensen erop blijven. */
+    async function zetNaam(naam){
+        naam = Gastheer.schoonNaam(naam);
+        if(!naam) return rust();
+        if(!Gastheer.goedeNaam(naam)) throw new Error("Kies een naam van 3 tot 24 letters of cijfers");
+        if(account && account.naam === naam) return ikInfo();
+        if(!account) await ontwaak(naam);
+        else{
+            if(!Gastheer.zelfde(account.naam, naam)){
+                post.doof(naamWoord(account.naam));
+                account.nog = true;
+                account.bezet = false;
+            }
+            account.naam = naam;
+        }
+        bewaarAccount();
+        if(gast) gast.hernoem(naam);
+        stuurInfo();
+        if(verbinding){ verbinding.binnen = false; verbind(); }
+        toonIk();
+        kijkNaam();
+        return ikInfo();
+    }
+    async function ontwaak(naam){
+        const a = lees(ACCOUNT);
+        if(a && a.pub && a.priv){
+            if(post) post.stop();
+            post = null;
+            await maakPost(a);
+            account = Object.assign({ borden: [] }, a, { nog: !!a.nog || !!a.bezet || !Gastheer.zelfde(a.naam, naam), bezet: false });
+        }else{
+            await metSleutel();
+            account = { pub: sleutel.pub, priv: sleutel.priv, borden: [], nog: true, bezet: false };
+        }
+        account.naam = naam;
+        account.profiel = true;
+        schrijf(ACCOUNT + ".nieuw", null);
+        const s = lees(GASTHEER);
+        if(s && s.id && s.bord && Array.isArray(s.leden)) zetGast(s);
+        if(!account.nog) await post.hoor(naamWoord(naam));
+        wekLeden();
+    }
+    function rust(){
+        if(gast) nuBewaren();
+        if(post) post.stop();
+        post = account = gast = verbinding = luister = null;
+        uitnodigingen = [];
+        online.clear();
+        fotos.clear();
+        zorgRadio();
+        return null;
+    }
+    /* Heet er niemand anders zo, dan kunnen anderen mij met die naam vinden. Zonder internet later opnieuw. */
+    let kijkt = "";
+    async function kijkNaam(){
+        const a = account, naam = a && a.naam;
+        if(!a || !a.nog || !post.leeft() || kijkt === naam) return;
+        kijkt = naam;
+        let ander = null, mis = false;
+        try{ ander = await zoek(naamWoord(naam), { w: "zoek", naam }, 2); }catch(e){ mis = true; }
+        if(kijkt === naam) kijkt = "";
+        if(mis || a !== account || a.naam !== naam) return;
+        a.nog = false;
+        a.bezet = !!ander;
+        bewaarAccount();
+        if(!ander) await post.hoor(naamWoord(naam));
+        toonIk();
+    }
+    let rij = Promise.resolve();   /* namen één voor één, in de volgorde waarin je ze koos */
     const gevonden = new Map();    /* code van een link → { pub, bord, van } */
 
     const VRAGEN = {
@@ -360,30 +439,21 @@ function maakSamen({ opslag, vervoer, radio, tijd = TIJD }){
             if(verbinding) post.stuur(verbinding.pub, { w: "foto", bord: verbinding.id, foto: mijnFoto });
             return {};
         },
-        async account({ naam }){
-            naam = Gastheer.schoonNaam(naam);
-            if(account) throw new Error("Je hebt al een account");
-            if(!Gastheer.goedeNaam(naam)) throw new Error("Kies een gebruikersnaam van 3 tot 24 letters of cijfers");
-            await metSleutel();
-            if(await zoek(naamWoord(naam), { w: "zoek", naam }, 1)) throw new Error("Iemand anders gebruikt deze naam al. Kies een andere.");
-            account = { naam, pub: sleutel.pub, priv: sleutel.priv, borden: [] };
-            bewaarAccount();
-            schrijf(ACCOUNT + ".nieuw", null);
-            await post.hoor(naamWoord(naam));
-            return ikInfo();
-        },
-        async accountweg(){
+        naam: ({ naam }) => rij = rij.catch(() => {}).then(() => zetNaam(naam)),
+        /* Het profiel is verwijderd: niets meer delen en overal weg */
+        async vergeet(){
             if(gast) await VRAGEN.stop();
-            account.borden.forEach(b => post.stuur(b.pub, { w: "verlaat", bord: b.id }));
-            post.doof(naamWoord(account.naam));
-            /* De laatste berichten nog laten vertrekken */
-            const oud = post;
-            setTimeout(() => oud.stop(), 1000);
-            post = account = verbinding = luister = null;
-            uitnodigingen = [];
-            online.clear();
-            fotos.clear();
+            if(account){
+                account.borden.forEach(b => post.stuur(b.pub, { w: "verlaat", bord: b.id }));
+                post.doof(naamWoord(account.naam));
+                /* De laatste berichten nog laten vertrekken */
+                const oud = post;
+                setTimeout(() => oud.stop(), 1000);
+                post = null;
+            }
+            rust();
             schrijf(ACCOUNT, null);
+            schrijf(GASTHEER, null);
             return {};
         },
 
@@ -495,10 +565,10 @@ function maakSamen({ opslag, vervoer, radio, tijd = TIJD }){
             return { rev: gast.stand.rev };
         }
     };
-    const ZONDER_ACCOUNT = ["ik", "foto", "account", "linkinfo"];
+    const ZONDER_NAAM = ["ik", "foto", "naam", "vergeet", "linkinfo"];
 
     async function vraag(naam, data){
-        if(!account && !ZONDER_ACCOUNT.includes(naam)) throw new Error("Maak eerst een account");
+        if(!account && !ZONDER_NAAM.includes(naam)) throw new Error("Kies eerst een naam");
         return VRAGEN[naam](data || {});
     }
 
@@ -525,20 +595,13 @@ function maakSamen({ opslag, vervoer, radio, tijd = TIJD }){
         }
     }
 
-    /* Het account en een gedeeld bord van vorige keer weer oppakken */
-    async function start(){
-        const a = lees(ACCOUNT);
-        if(a && a.naam && a.pub && a.priv){
-            account = Object.assign({ borden: [] }, a);
-            await maakPost(account);
-            const s = lees(GASTHEER);
-            if(s && s.id && s.bord && Array.isArray(s.leden)) zetGast(s);
-            await post.hoor(naamWoord(account.naam));
-            wekLeden();
-        }
+    /* naam = die van je profiel, of "". Pakt een gedeeld bord van vorige keer weer op. */
+    async function start(naam){
+        if(naam) await VRAGEN.naam({ naam }).catch(() => {});
         klokken.push(setInterval(() => {
             if(!account) return;
             zoekGenodigden();
+            kijkNaam();
             if(gast){
                 /* Wie al lang niets liet horen, is niet meer online */
                 const n = binnen().map(l => l.id).join();
@@ -559,7 +622,7 @@ function maakSamen({ opslag, vervoer, radio, tijd = TIJD }){
         if(post) post.stop();
     }
 
-    return { vraag, live, start, stop, nuBewaren };
+    return { vraag, live, start, stop, nuBewaren: () => { if(wacht) nuBewaren(); } };
 }
 
 const Acties = (in_node ? require("./acties.js") : window).Acties;
@@ -585,8 +648,9 @@ if(!in_node){
     Object.assign(uit.Samen, {
         kan: !!(window.crypto && crypto.subtle && window.CompressionStream),
         vraag: samen.vraag, live: samen.live,
-        start: () => new Promise(klaar => {
-            const begin = () => samen.start().then(klaar, () => klaar(null));
+        /* naam() geeft de naam van je profiel op het moment dat dit venster aan de beurt is */
+        start: naam => new Promise(klaar => {
+            const begin = () => samen.start(naam()).then(klaar, () => klaar(null));
             if(!navigator.locks) return begin();
             navigator.locks.request("toMinicad.samen", () => { begin(); return new Promise(() => {}); }).catch(begin);
         })

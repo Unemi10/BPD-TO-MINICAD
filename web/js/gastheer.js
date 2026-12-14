@@ -7,15 +7,13 @@
 const in_node = typeof module !== "undefined";
 const Bord = (in_node ? require("./bord.js") : window).Bord;
 const Acties = (in_node ? require("./acties.js") : window).Acties;
+const { schoonNaam, zelfde, goedeNaam } = (in_node ? require("./profiel.js") : window).Profiel;
 
 const LEDEN_MAX = 10;
 const BORD_MAX = 3000000;          /* tekens */
 const LOG_MEE = 300;               /* zoveel regels van het logboek gaan naar de anderen */
 
 const willekeurig = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, "0")).join("");
-const schoonNaam = (v) => String(v || "").normalize("NFC").replace(/\s+/g, " ").trim().slice(0, 24).trim();
-const zelfde = (a, b) => schoonNaam(a).toLowerCase() === schoonNaam(b).toLowerCase();
-const goedeNaam = (v) => /^[\p{L}\p{N}._ -]{3,24}$/u.test(v);
 
 /* Een bord van iemand anders: enkel bekende velden van de juiste soort overhouden */
 function netjes(ruw){
@@ -68,7 +66,7 @@ function maak(stand, naam){
 
     function uitnodigen(ander, rechten){
         ander = schoonNaam(ander);
-        if(!goedeNaam(ander)) throw new Error("Geef een gebruikersnaam van 3 tot 24 letters of cijfers");
+        if(!goedeNaam(ander)) throw new Error("Geef een naam van 3 tot 24 letters of cijfers");
         if(zelfde(ander, naam)) throw new Error("Dat ben je zelf");
         const al = stand.leden.find(l => zelfde(l.naam, ander));
         if(al) throw new Error(al.naam + (al.wacht ? " is al uitgenodigd" : " werkt al mee op je bord"));
@@ -160,7 +158,7 @@ function maak(stand, naam){
         };
     }
 
-    return { stand, uitnodigen, mee, weg, lidMet, link, actie, ongedaan, radio, bordVoor, info, stopt(){ vorige = []; } };
+    return { stand, uitnodigen, mee, weg, lidMet, link, actie, ongedaan, radio, bordVoor, info, hernoem(n){ naam = n; }, stopt(){ vorige = []; } };
 }
 
 uit.Gastheer = { nieuw, maak, netjes, schoonNaam, goedeNaam, zelfde, willekeurig };

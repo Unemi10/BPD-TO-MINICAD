@@ -11,7 +11,8 @@ const GEDEELD = "toMinicad.gedeeld";        /* { id, eigen } van het gedeelde bo
 const BEELD = "toMinicad.beeld.";           /* + id van het profiel: de achtergrondfoto */
 
 let bord = Bord.lees(localStorage.getItem(OPSLAG)) || Bord.nieuwBord();
-/* Samenwerken, zie verder. account: null = niet ingelogd. deel: null = gewoon je eigen bord */
+/* Samenwerken, zie verder. account: waarmee je deelt, met de naam van je profiel; null = (nog) niet klaar.
+   deel: null = gewoon je eigen bord */
 let account = null, deel = null, eigenBord = null;
 /* Keuzes van deze gebruiker, los van het bord. indeling: zie indeling.js */
 let voorkeur = {
@@ -840,6 +841,31 @@ function profielGewijzigd(){
     tekenProfielKnop();
     tekenProfiel();
     tekenLade();
+    zetSamenNaam();
+}
+
+/* Maakt een profiel, of zegt wat er mis is met de naam. De statistieken lopen meteen. */
+function maakProfiel(naam){
+    const p = Profiel.maak(profielen, naam);
+    if(!p){
+        toast(Profiel.naamFout(profielen, naam));
+        return null;
+    }
+    if(bord.shift && $("#start").hidden) Profiel.begin(p, bord, Date.now());
+    profielGewijzigd();
+    return p;
+}
+
+/* Op een gedeeld bord heb je een naam nodig */
+function kiesProfiel(pid){
+    const p = profielen.lijst.find(x => x.id === pid);
+    if(deel && !(p && Profiel.goedeNaam(p.naam))){
+        toast(p ? "Deze naam kan je niet gebruiken op een gedeeld bord: kies er een van 3 tot 24 letters of cijfers" : "Je werkt op een gedeeld bord. Stop daar eerst mee via Menu > Deel bord.");
+        return false;
+    }
+    Profiel.kies(profielen, pid);
+    profielGewijzigd();
+    return true;
 }
 
 /* Een foto van de computer, verkleind: zo blijft er plaats in de opslag van de browser */
@@ -886,11 +912,9 @@ function kiesAchtergrond(p){
 function nieuwProfiel(uitleg){
     return h("form.burgerForm", { onsubmit: e => {
         e.preventDefault();
-        const naam = e.target.naam.value;
-        if(Profiel.maak(profielen, naam)){ profielGewijzigd(); toast("Profiel gemaakt"); }
-        else if(naam.trim()) toast("Er bestaat al een profiel met die naam");
+        if(maakProfiel(e.target.naam.value)) toast("Profiel gemaakt");
     } },
-        h("label", null, uitleg, h("input", { name: "naam", autocomplete: "off", maxLength: 24, required: true, placeholder: "Gebruikersnaam" })),
+        h("label", null, uitleg, h("input", { name: "naam", autocomplete: "off", maxLength: 24, required: true, placeholder: "Naam" })),
         h("button.hoofd", { type: "submit" }, "Maken"));
 }
 
@@ -901,18 +925,17 @@ function tekenProfiel(){
     const actief = document.activeElement && document.activeElement.dataset.profiel;
     const knop = (soort, naam, actie, meer) => h("button" + soort, Object.assign({ type: "button", onclick: actie, data: { profiel: naam } }, meer), naam);
 
-    const wissel = x => { Profiel.kies(profielen, x); profielGewijzigd(); };
     const anderen = profielen.lijst.filter(x => x !== p).sort(opNaam);
     const keuze = anderen.length ? [
         h("h3", null, p ? "Wisselen naar" : "Kies je profiel"),
-        h("div.profielLijst", null, anderen.map(x => h("button", { type: "button", onclick: () => wissel(x.id) }, gezicht(x), h("span", null, x.naam))))
+        h("div.profielLijst", null, anderen.map(x => h("button", { type: "button", onclick: () => kiesProfiel(x.id) }, gezicht(x), h("span", null, x.naam))))
     ] : [];
 
     if(!p){
         $("#profiel").replaceChildren(
-            h("p.hint", null, "Een profiel is niet verplicht. Met een profiel kies je je eigen foto, kleuren en achtergrond, en hou je statistieken bij."),
+            h("p.hint", null, "Kies een naam. Dan werken je statistieken en het delen van je bord vanzelf, en kan je een eigen foto en kleuren instellen. Het is niet verplicht."),
             ...keuze,
-            nieuwProfiel("Nieuw profiel"));
+            nieuwProfiel(anderen.length ? "Nieuw profiel" : "Je naam"));
         return;
     }
 
@@ -926,13 +949,16 @@ function tekenProfiel(){
             knop("", p.foto ? "Andere foto" : "Foto kiezen", () => kiesFoto(foto => zet({ foto }), 160, true)),
             p.foto ? h("button.icoonKnop", { type: "button", title: "Foto verwijderen", "aria-label": "Foto verwijderen", onclick: () => zet({ foto: "" }) }, icoon("vuilbak")) : null),
         /* Niet alles hertekenen: anders ben je het volgende veld kwijt als je Tab gebruikt */
-        h("label", null, "Gebruikersnaam", h("input", { value: p.naam, maxLength: 24, autocomplete: "off", spellcheck: false, onchange: e => {
-            if(!Profiel.hernoem(profielen, p, e.target.value) && e.target.value.trim()) toast("Er bestaat al een profiel met die naam");
+        h("label", null, "Naam", h("input", { value: p.naam, maxLength: 24, autocomplete: "off", spellcheck: false, onchange: e => {
+            if(!Profiel.hernoem(profielen, p, e.target.value)) toast(Profiel.naamFout(profielen, e.target.value, p));
             e.target.value = p.naam;
             $("#profiel .profielKop strong").textContent = p.naam;
             bewaarProfielen();
             tekenProfielKnop();
+            tekenStatistiek();
+            zetSamenNaam();
         } })),
+        h("p.hint", null, "Met deze naam kunnen andere TO's je uitnodigen op hun bord."),
         h("label", null, "Discord-naam (mag leeg blijven)", h("input", { value: p.discord, maxLength: 38, autocomplete: "off", spellcheck: false, placeholder: "bv. tom.peeters", onchange: e => {
             Profiel.wijzig(p, { discord: e.target.value });
             e.target.value = p.discord;
@@ -957,12 +983,13 @@ function tekenProfiel(){
         h("hr"),
         ...keuze,
         nieuwProfiel("Nog een profiel maken"),
-        knop(".breed", "Verder zonder profiel", () => wissel(null)),
+        knop(".breed", "Verder zonder naam", () => kiesProfiel(null)),
         knop(".gevaar.breed", "Profiel verwijderen", () => {
-            vraag("Profiel " + p.naam + " verwijderen?", "Je foto, achtergrond en statistieken zijn dan weg. Dit kan je niet ongedaan maken. Het bord blijft staan.", "Profiel verwijderen");
-            vraagActie = () => {
+            vraag("Profiel " + p.naam + " verwijderen?", "Je naam, foto, achtergrond en statistieken zijn dan weg, en je deelt geen bord meer. Dit kan je niet ongedaan maken. Je eigen bord blijft staan.", "Profiel verwijderen");
+            vraagActie = async () => {
                 Profiel.verwijder(profielen, p.id);
                 localStorage.removeItem(BEELD + p.id);
+                if(samenKlaar) await vergeetSamen();
                 profielGewijzigd();
                 toast("Profiel verwijderd");
             };
@@ -1077,6 +1104,7 @@ function luister(){
             teken();
         },
         ik(data){
+            if(data.bezet && !(account && account.bezet)) toast("Iemand anders heet ook " + data.naam + ". Kies een andere naam om uitgenodigd te kunnen worden.");
             account = data;
             tekenUitnodigingen();
             tekenSamen();
@@ -1104,43 +1132,69 @@ function luister(){
     });
 }
 
-function accountWeg(){
+/* ---------- Samenwerken: je naam, uitnodigen en link ---------- */
+
+let samenKlaar = false;            /* een tweede venster wacht tot het eerste sluit, zie samen.js */
+let samenNaam = null, samenBezig = null;       /* de laatst doorgegeven naam, en of dat klaar is */
+const NIET_KLAAR = "Het delen wordt klaargezet. Blijft dit staan, dan is de app nog open in een ander venster: deel je bord daar.";
+const deelNaam = () => ik() && Profiel.goedeNaam(ik().naam) ? ik().naam : "";
+
+/* Je naam op een gedeeld bord volgt altijd je profiel */
+function zetSamenNaam(){
+    const naam = deelNaam();
+    if(!samenKlaar || naam === samenNaam) return samenBezig;
+    samenNaam = naam;
+    return samenBezig = (async () => {
+        /* Verwijderd in een ander venster */
+        if(!naam && deel) return vergeetSamen();
+        const u = await vraagSamen("naam", { naam });
+        if(naam !== samenNaam) return;         /* intussen alweer een andere */
+        if(naam && !u){ samenNaam = null; return; }
+        const had = account;
+        account = u;
+        if(account && !had) luister();
+        tekenUitnodigingen();
+        tekenSamen();
+    })();
+}
+
+/* Het profiel is weg: niets meer delen */
+async function vergeetSamen(){
+    samenNaam = "";
+    await vraagSamen("vergeet");
     account = null;
     sluitDeel();
     tekenUitnodigingen();
     tekenSamen();
 }
 
-/* ---------- Samenwerken: account, uitnodigen en link ---------- */
-
-/* na() wordt uitgevoerd zodra je account er is */
-function accountFormulier(na){
-    return h("form.accountForm", { onsubmit: async e => {
+/* na() wordt uitgevoerd zodra je een naam hebt */
+function naamFormulier(na){
+    const p = ik();
+    return h("form.naamForm", { onsubmit: async e => {
         e.preventDefault();
-        const f = e.target, knop = f.querySelector("[type=submit]");
-        knop.disabled = true;
-        knop.textContent = "Even kijken of de naam vrij is…";
-        const u = await vraagSamen("account", { naam: f.naam.value });
-        knop.disabled = false;
-        knop.textContent = "Account maken";
-        if(!u) return;
-        account = u;
-        luister();
-        tekenUitnodigingen();
-        tekenSamen();
-        if(na) na(); else toast("Account gemaakt: " + account.naam);
+        const naam = e.target.naam.value, al = Profiel.metNaam(profielen, naam);
+        if(p){
+            if(!Profiel.hernoem(profielen, p, naam)) return toast(Profiel.naamFout(profielen, naam, p));
+            profielGewijzigd();
+        }else if(al && Profiel.goedeNaam(al.naam)) kiesProfiel(al.id);
+        else if(!maakProfiel(naam)) return;
+        await zetSamenNaam();
+        if(na) na(); else toast("Je naam is nu " + ik().naam);
     } },
-        h("label", null, "Gebruikersnaam", h("input", { name: "naam", value: ik() ? ik().naam : "", maxLength: 24, required: true, autocomplete: "off", spellcheck: false })),
-        h("p.hint", null, "Met deze naam kunnen anderen je uitnodigen. Een wachtwoord is niet nodig: je account staat enkel in deze browser."),
-        h("button.hoofd", { type: "submit" }, "Account maken"));
+        h("label", null, "Je naam", h("input", { name: "naam", value: p ? p.naam : "", maxLength: 24, required: true, autocomplete: "off", spellcheck: false })),
+        h("p.hint", null, p ? "Om te delen heb je een naam van 3 tot 24 letters of cijfers nodig." : "Met deze naam kunnen anderen je uitnodigen. Je statistieken worden dan ook bijgehouden. Een wachtwoord is niet nodig."),
+        h("button.hoofd", { type: "submit" }, "Verder"));
 }
 
-/* Voert iets uit, maar vraagt eerst een account als je er nog geen gebruikt */
-function metAccount(uitleg, actie){
+/* Voert iets uit, maar vraagt eerst een naam als je er nog geen hebt */
+async function metNaam(uitleg, actie){
+    if(deelNaam()) await zetSamenNaam();
     if(account) return actie();
-    const v = $("#accountVenster");
+    if(deelNaam()) return toast(NIET_KLAAR);
+    const v = $("#naamVenster");
     v.querySelector(".hint").textContent = uitleg;
-    v.querySelector("div").replaceChildren(accountFormulier(() => { v.close(); actie(); }));
+    v.querySelector("div").replaceChildren(naamFormulier(() => { v.close(); if(account) actie(); else toast(NIET_KLAAR); }));
     v.showModal();
 }
 
@@ -1157,9 +1211,9 @@ function openDeelVenster(lid){
         const naam = f.naam && f.naam.value || "";
         f.replaceChildren(
             h("h2", null, lid ? "Rechten van " + lid.naam : "Deel bord"),
-            lid ? "" : h("div.deelSoort", null, [["naam", "profiel", "Gebruikersnaam", "Heeft al een account"], ["link", "link", "Link", "Werkt voor iedereen"]].map(([id, beeld, titel, uitleg]) =>
+            lid ? "" : h("div.deelSoort", null, [["naam", "profiel", "Naam", "Van zijn of haar profiel"], ["link", "link", "Link", "Werkt voor iedereen"]].map(([id, beeld, titel, uitleg]) =>
                 h("button", { type: "button", "aria-pressed": String(soort === id), onclick: () => { soort = id; teken(); } }, icoon(beeld), h("b", null, titel), h("small", null, uitleg)))),
-            soort === "naam" ? h("label", null, "Gebruikersnaam van de andere TO", h("input", { name: "naam", value: naam, maxLength: 24, required: true, autocomplete: "off", spellcheck: false })) : "",
+            soort === "naam" ? h("label", null, "Naam van de andere TO", h("input", { name: "naam", value: naam, maxLength: 24, required: true, autocomplete: "off", spellcheck: false })) : "",
             soort === "link" ? h("p.hint", null, "Iedereen met deze link kan meewerken met de rechten hieronder. Stuur ze dus enkel naar wie je vertrouwt. Een nieuwe link maakt de vorige ongeldig.") : "",
             rechten,
             h("div.knoppen", null, h("button", { type: "button", onclick: () => $("#deelVenster").close() }, "Annuleren"),
@@ -1250,10 +1304,11 @@ function tekenSamen(){
     const vak = $("#samen");
     if(!Samen.kan) return vak.replaceChildren(h("p.hint", null, "Deze browser kan niet samenwerken. Gebruik een recente versie van Edge, Chrome of Firefox."));
     if(!account){
+        if(deelNaam()) return vak.replaceChildren(h("p.hint", null, NIET_KLAAR));
         /* Niet hertekenen terwijl iemand aan het typen is */
-        if(!vak.querySelector(".accountForm")) vak.replaceChildren(
-            h("p.hint", null, "Werk met een andere TO op hetzelfde bord. Daarvoor hebben jullie allebei een account nodig."),
-            accountFormulier());
+        if(!vak.querySelector(".naamForm")) vak.replaceChildren(
+            h("p.hint", null, "Werk met een andere TO op hetzelfde bord. Kies eerst een naam, zodat jullie elkaar kunnen vinden."),
+            naamFormulier());
         return;
     }
 
@@ -1278,7 +1333,7 @@ function tekenSamen(){
                 knop(naam + " kopiëren", async () => {
                     try{ await navigator.clipboard.writeText(adres); toast(naam + " gekopieerd"); }catch(e){ toast("Kopiëren mislukt. Selecteer de tekst en druk op Ctrl+C."); }
                 }, ".hoofd"))) : null,
-        !deel ? h("p.hint", null, "Nodig iemand uit met zijn gebruikersnaam, of stuur een link. Je kiest zelf wat die persoon mag doen.") : null,
+        !deel ? h("p.hint", null, "Nodig iemand uit met zijn of haar naam, of stuur een link. Je kiest zelf wat die persoon mag doen.") : null,
         !deel && !eigenDeel() || info && info.eigen ? knop(deel ? "Nog iemand toevoegen" : "Deel bord", () => openDeelVenster(), deel ? ".breed" : ".hoofd.breed") : null,
         info && info.eigen ? h("p.hint", null, "Hou je app open zolang jullie samenwerken. Sluit je ze, dan kunnen de anderen niets wijzigen tot je terug bent.") : null,
         info && info.eigen ? knop("Stoppen met delen", () => vraagVrij("Stoppen met delen?", "De anderen kunnen dan niet meer op je bord. Jij werkt gewoon verder met alles wat erop staat.", "Stoppen met delen", () => vraagSamen("stop")), ".gevaar.breed") : null,
@@ -1292,10 +1347,8 @@ function tekenSamen(){
             h("label", null, "Link of code gekregen?", h("input", { name: "code", autocomplete: "off", spellcheck: false, required: true, placeholder: "Plak ze hier" })),
             h("button", { type: "submit" }, "Openen")),
         h("hr"),
-        h("div.accountRij", null, h("span", null, "Je account: ", h("b", null, account.naam)),
-            knop("Account verwijderen", () => vraagVrij("Account " + account.naam + " verwijderen?", "Je gebruikersnaam komt vrij en je deelt niets meer. Je profiel en je bord blijven staan.", "Account verwijderen", async () => {
-                if(await vraagSamen("accountweg")){ accountWeg(); toast("Account verwijderd"); }
-            }), ".tekstKnop"))
+        h("div.naamRij", null, h("span", null, "Je naam: ", h("b", null, account.naam)), knop("Wijzigen", () => openLade("ladeProfiel"), ".tekstKnop")),
+        account.bezet ? h("p.hint", null, "Iemand anders heet ook zo. Anderen kunnen je pas uitnodigen als je een andere naam kiest. Met een link of code lukt het wel.") : null
     ].flat(2).filter(Boolean));
 }
 
@@ -1346,7 +1399,7 @@ addEventListener("hashchange", leesLink);
 function tekenUitnodigingen(){
     const kaartje = (van, uitleg, ...knoppen) => h("div.uitnodiging", null, h("b", null, van ? van + " deelt een bord met je" : "Gedeeld bord"), h("p", null, uitleg), h("div.knoppen", null, knoppen));
     const knop = (tekst, actie, klasse) => h("button" + (klasse || ""), { type: "button", onclick: actie }, tekst);
-    const mee = () => metAccount("Om mee te werken op het bord van " + link.van + " heb je een account nodig.", () => doeMee({ code: link.code }));
+    const mee = () => metNaam("Om mee te werken op het bord van " + link.van + " heb je een naam nodig.", () => doeMee({ code: link.code }));
     const lijst = [];
     if(link && !link.van) lijst.push(link.fout
         ? kaartje("", link.fout, knop("Sluiten", vergeetLink), knop("Opnieuw proberen", zoekLink, ".hoofd"))
@@ -1362,14 +1415,28 @@ function tekenUitnodigingen(){
     $("#uitnodigingen").replaceChildren(...lijst);
 }
 
-/* Bij het openen van de app: je account en een gedeeld bord van vorige keer weer oppakken */
+/* Bij het openen van de app: het delen klaarzetten en een gedeeld bord van vorige keer weer oppakken */
 async function startSamen(){
     deelFoto();
-    account = await Samen.start();
+    account = await Samen.start(() => samenNaam = deelNaam());
+    samenKlaar = true;
     if(account) luister(); else if(deel) sluitDeel();
     leesLink();
     tekenUitnodigingen();
     tekenSamen();
+    zetSamenNaam();                /* gewijzigd terwijl we bezig waren */
+}
+
+/* Vroeger hadden een account (om te delen) en een profiel elk hun eigen naam */
+function voegAccountSamen(){
+    let a = null;
+    try{ a = JSON.parse(localStorage.getItem("toMinicad.account")); }catch(e){}
+    if(!a || !a.naam || a.profiel) return;
+    Profiel.voegSamen(profielen, a.naam);
+    bewaarProfielen();
+    if(!ik()) return;
+    if(bord.shift && !bord.shift.wie) bord.shift.wie = profielen.actief;
+    if(!Profiel.zelfde(ik().naam, a.naam)) toast("Je account en je profiel zijn nu één. Op een gedeeld bord heet je voortaan ook " + ik().naam + ".");
 }
 
 /* Stond er een gedeeld bord open? Dan meteen wachten op dat bord, niet eerst je eigen bord tonen */
@@ -1404,22 +1471,23 @@ function zetStart(open){
     sluitMenu();
     sluitLade();
     stopPlaatsen();
-    startMet = !!ik();
+    startMet = standaardMet();
     startAnder = startNieuw = false;
     /* Na een beëindigde shift zonder open meldingen begin je normaal met een leeg bord */
     startLeeg = !deel && !bord.shift && !Bord.open(bord).length;
     tekenStart();
-    $("#startForm [type=submit]").focus();
+    ($("#startNaam") || $("#startForm [type=submit]")).focus();
 }
+/* Wie nog geen naam heeft, stellen we er een voor */
+const standaardMet = () => !!ik() || !profielen.lijst.length;
 
 function tekenStart(){
 
     const vorig = Profiel.laatst(profielen);
     const kies = (met, pid) => {
+        if(!kiesProfiel(pid)) return;
         startMet = met;
         startAnder = startNieuw = false;
-        Profiel.kies(profielen, pid);
-        profielGewijzigd();
         tekenStart();
     };
     const optie = (met, beeld, naam, uitleg) => h("button", {
@@ -1430,8 +1498,8 @@ function tekenStart(){
 
     $("#startKeuze").replaceChildren(
         h("div.startSoort", null,
-            vorig ? optie(true, gezicht(vorig), vorig.naam, "Laatst gebruikt") : optie(true, icoon("profiel"), "Profiel maken", "Eigen stijl en statistieken"),
-            optie(false, icoon("kruis"), "Zonder profiel", "Meteen beginnen")),
+            vorig ? optie(true, gezicht(vorig), vorig.naam, "Laatst gebruikt") : optie(true, icoon("profiel"), "Met een naam", "Statistieken en delen"),
+            deel ? "" : optie(false, icoon("kruis"), "Zonder naam", "Meteen beginnen")),
         vorig ? h("button.startAnder", { type: "button", "aria-expanded": String(startAnder), onclick: () => {
             startAnder = !startAnder;
             startNieuw = false;
@@ -1445,7 +1513,7 @@ function tekenStart(){
                 tekenStart();
                 $("#startNaam").focus();
             } }, icoon("plus"), "Nieuw profiel")) : "",
-        startMet && (!vorig || startNieuw) ? h("label", null, "Gebruikersnaam", h("input", { id: "startNaam", maxLength: 24, autocomplete: "off", spellcheck: false, required: true })) : "",
+        startMet && (!vorig || startNieuw) ? h("label", null, "Je naam", h("input", { id: "startNaam", maxLength: 24, autocomplete: "off", spellcheck: false, required: true })) : "",
         deel ? h("p.hint", null, !deel.klaar ? "Je gedeelde bord wordt geopend." : deel.info.eigen ? "Je gedeelde bord staat klaar." : "Je werkt verder op het bord van " + deel.info.van + ".")
         : n ? h("button.schakelaar", { type: "button", role: "switch", "aria-checked": String(startLeeg), onclick: e => {
             startLeeg = !startLeeg;
@@ -1466,13 +1534,7 @@ function startShift(){
 $("#startForm").addEventListener("submit", e => {
     e.preventDefault();
     const veld = $("#startNaam");
-    if(veld){
-        if(!Profiel.maak(profielen, veld.value)){
-            toast(veld.value.trim() ? "Er bestaat al een profiel met die naam" : "Geef een gebruikersnaam in");
-            return veld.focus();
-        }
-        profielGewijzigd();
-    }
+    if(veld && !maakProfiel(veld.value)) return veld.focus();
     startShift();
     if(startLeeg) doe("nieuweDienst");
     naarBord();
@@ -1525,8 +1587,8 @@ function tekenStatistiek(){
     const p = ik();
     if(!p){
         $("#statistiek").replaceChildren(
-            h("p.hint", null, "Statistieken worden enkel bijgehouden met een profiel."),
-            h("button", { type: "button", onclick: () => openLade("ladeProfiel") }, "Naar profiel"));
+            h("p.hint", null, "Kies een naam, dan worden je statistieken vanzelf bijgehouden."),
+            h("button", { type: "button", onclick: () => openLade("ladeProfiel") }, "Naam kiezen"));
         return;
     }
     const s = Profiel.statistiek(p);
@@ -1813,7 +1875,8 @@ window.addEventListener("storage", e => {
         const nu = JSON.stringify([ik()].map(p => p && [p.id, p.naam, p.foto, p.discord, p.thema, p.achtergrond]));
         if(toen !== nu){ pasThemaToe(); tekenProfielKnop(); tekenProfiel(); }
         tekenLade();
-        if(!$("#start").hidden){ startMet = !!ik(); tekenStart(); }
+        if(!$("#start").hidden){ startMet = standaardMet(); tekenStart(); }
+        zetSamenNaam();
         return;
     }
     if(e.key === GEDEELD) return location.reload();
@@ -1835,6 +1898,7 @@ let geteld = 0;                    /* wanneer de tijd van de dienst laatst bijge
 
 /* ---------- Start ---------- */
 
+voegAccountSamen();
 herstelDeel();
 Indeling.start({
     stand: voorkeur.indeling,

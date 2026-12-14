@@ -52,12 +52,21 @@ function persoon(t, net, opslag = new Map(), radio = null, tijd = TIJD){
         })
     };
 }
-async function metAccount(t, net, naam, radio, tijd){
+async function metNaam(t, net, naam, radio, tijd){
     const p = persoon(t, net, new Map(), radio, tijd);
-    await p.start();
-    await p.vraag("account", { naam });
+    await p.start(naam);
+    await nagekeken(p);
     p.kijk(null);
     return p;
+}
+/* Wacht tot nagekeken is of iemand anders ook zo heet */
+async function nagekeken(p){
+    for(let i = 0; i < 200; i++){
+        const a = JSON.parse(p.opslag.get("toMinicad.account"));
+        if(!a.nog) return a;
+        await new Promise(r => setTimeout(r, 10));
+    }
+    throw new Error("de naam werd niet nagekeken");
 }
 
 function testBord(){
@@ -79,19 +88,68 @@ test("zonder recht gebeurt er niets", () => {
     assert.deepEqual(Acties.schoonRechten(["beheer", "x", "slepen", 3]), ["slepen", "beheer"]);
 });
 
-test("account: enkel een goede naam die nog niemand gebruikt", async t => {
-    const net = maakNet(), jan = await metAccount(t, net, "Jan"), els = persoon(t, net);
-    await els.start();
+test("naam: delen kan zodra je er een hebt, ook als iemand anders zo heet", async t => {
+    const net = maakNet(), jan = await metNaam(t, net, "Jan"), els = persoon(t, net);
+    await els.start("");
     assert.equal(await els.vraag("ik"), null);
-    await assert.rejects(els.vraag("account", { naam: "ab" }), /3 tot 24/);
-    await assert.rejects(els.vraag("account", { naam: " JAN " }), /gebruikt deze naam al/);
-    await assert.rejects(els.vraag("deel", { inhoud: testBord() }), /eerst een account/);
-    assert.equal((await els.vraag("account", { naam: "Els" })).naam, "Els");
+    await assert.rejects(els.vraag("naam", { naam: "ab" }), /3 tot 24/);
+    await assert.rejects(els.vraag("deel", { inhoud: testBord() }), /eerst een naam/);
+    assert.equal((await els.vraag("naam", { naam: " JAN " })).naam, "JAN");
+    assert.equal((await nagekeken(els)).bezet, true);
+    assert.equal((await els.vraag("ik")).bezet, true);
+    await els.vraag("naam", { naam: "Els" });
+    assert.equal((await nagekeken(els)).bezet, false);
     assert.equal((await jan.vraag("ik")).naam, "Jan");
 });
 
+test("een andere naam is nog altijd dezelfde persoon op het bord", async t => {
+    const net = maakNet(), jan = await metNaam(t, net, "Jan"), els = await metNaam(t, net, "Els");
+    const { id } = await jan.vraag("deel", { inhoud: testBord() });
+    jan.kijk(id);
+    await jan.vraag("uitnodigen", { naam: "Els", rechten: ALLES });
+    await els.wacht("ik", d => d.uitnodigingen.length);
+    els.kijk((await els.vraag("mee", { bord: id })).id);
+    await els.wacht("bord");
+
+    await els.vraag("naam", { naam: "Elske" });
+    const leden = (await jan.wacht("info", d => d.leden[1] && d.leden[1].naam === "Elske")).leden;
+    assert.deepEqual([leden.length, leden[1].rechten], [2, ALLES]);
+    await jan.vraag("naam", { naam: "Janne" });
+    await els.wacht("info", d => d.van === "Janne");
+    await jan.vraag("actie", { bord: id, naam: "inmelden", args: ["MIKE-1"] });
+    assert.equal((await els.wacht("bord", d => d.bord.ploegen.length === 3)).bord.log[0].door, "Janne");
+    /* Anderen vinden je nu met de nieuwe naam */
+    await nagekeken(jan);
+    const piet = persoon(t, net);
+    await piet.start("Janne");
+    assert.equal((await nagekeken(piet)).bezet, true);
+});
+
+test("zonder naam rust het delen, en daarna is alles er nog; vergeten wist het", async t => {
+    const net = maakNet(), jan = await metNaam(t, net, "Jan");
+    const { id } = await jan.vraag("deel", { inhoud: testBord() });
+    assert.equal(await jan.vraag("naam", { naam: "" }), null);
+    await assert.rejects(jan.vraag("link", {}), /eerst een naam/);
+    jan.nuBewaren();
+    assert.deepEqual((await jan.vraag("naam", { naam: "Jan" })).borden, [{ id, van: "Jan", eigen: true }]);
+    await jan.vraag("vergeet");
+    assert.equal(await jan.vraag("ik"), null);
+    assert.deepEqual([...jan.opslag.keys()], []);
+    assert.deepEqual((await jan.vraag("naam", { naam: "Jan" })).borden, []);
+});
+
+test("een account van vroeger krijgt de naam van het profiel en houdt zijn sleutel", async t => {
+    const net = maakNet(), oud = await metNaam(t, net, "Jan");
+    oud.stop();
+    const { naam, pub, priv, borden } = JSON.parse(oud.opslag.get("toMinicad.account"));
+    const jan = persoon(t, net, new Map([["toMinicad.account", JSON.stringify({ naam, pub, priv, borden })]]));
+    await jan.start("Jan Peeters");
+    const a = await nagekeken(jan);
+    assert.deepEqual([a.naam, a.pub, a.profiel, a.bezet], ["Jan Peeters", pub, true, false]);
+});
+
 test("uitnodigen per naam: de ander krijgt een melding en werkt live mee", async t => {
-    const net = maakNet(), jan = await metAccount(t, net, "Jan"), els = await metAccount(t, net, "Els");
+    const net = maakNet(), jan = await metNaam(t, net, "Jan"), els = await metNaam(t, net, "Els");
     const { id } = await jan.vraag("deel", { inhoud: testBord() });
     jan.kijk(id);
     await assert.rejects(jan.vraag("uitnodigen", { naam: "jan", rechten: ALLES }), /ben je zelf/);
@@ -135,16 +193,14 @@ test("uitnodigen per naam: de ander krijgt een melding en werkt live mee", async
 });
 
 test("wie offline is, krijgt de uitnodiging zodra de app opent", async t => {
-    const net = maakNet(), jan = await metAccount(t, net, "Jan");
+    const net = maakNet(), jan = await metNaam(t, net, "Jan");
     const { id } = await jan.vraag("deel", { inhoud: testBord() });
     await jan.vraag("uitnodigen", { naam: "Els", rechten: ALLES });
-    const els = await metAccount(t, net, "Elske");
+    const els = await metNaam(t, net, "Elske");
     await new Promise(r => setTimeout(r, 120));
     assert.deepEqual((await els.vraag("ik")).uitnodigingen, []);
     const echt = persoon(t, net);
-    await echt.start();
-    await assert.rejects(echt.vraag("account", { naam: "Jan" }), /gebruikt/);
-    await echt.vraag("account", { naam: "Els" });
+    await echt.start("Els");
     echt.kijk(null);
     assert.equal((await echt.wacht("ik", d => d.uitnodigingen.length)).uitnodigingen[0].bord, id);
     /* Weigeren: weg bij Jan */
@@ -156,7 +212,7 @@ test("wie offline is, krijgt de uitnodiging zodra de app opent", async t => {
 });
 
 test("link: meedoen met de gekozen rechten, tot de link ingetrokken is", async t => {
-    const net = maakNet(), jan = await metAccount(t, net, "Jan"), els = persoon(t, net), piet = await metAccount(t, net, "Piet");
+    const net = maakNet(), jan = await metNaam(t, net, "Jan"), els = persoon(t, net), piet = await metNaam(t, net, "Piet");
     const { id } = await jan.vraag("deel", { inhoud: testBord() });
     jan.kijk(id);
     await jan.vraag("link", { rechten: ["notities"] });
@@ -165,11 +221,11 @@ test("link: meedoen met de gekozen rechten, tot de link ingetrokken is", async t
     assert.equal(Samen.codeUit("web+tominicad:" + code), code);
     assert.equal(Samen.codeUit("hallo"), "");
 
-    /* Zien van wie de link is kan zonder account, meedoen niet */
-    await els.start();
+    /* Zien van wie de link is kan zonder naam, meedoen niet */
+    await els.start("");
     assert.equal((await els.vraag("linkinfo", { code })).van, "Jan");
-    await assert.rejects(els.vraag("mee", { code }), /eerst een account/);
-    await els.vraag("account", { naam: "Els" });
+    await assert.rejects(els.vraag("mee", { code }), /eerst een naam/);
+    await els.vraag("naam", { naam: "Els" });
     els.kijk((await els.vraag("mee", { code })).id);
     const info = await els.wacht("info");
     assert.deepEqual([info.rechten, info.link], [["notities"], null], "een lid ziet de link niet");
@@ -182,7 +238,7 @@ test("link: meedoen met de gekozen rechten, tot de link ingetrokken is", async t
 });
 
 test("verbinding even weg, en de app van de eigenaar opnieuw geopend", async t => {
-    const net = maakNet(), jan = await metAccount(t, net, "Jan", null, TRAAG), els = await metAccount(t, net, "Els", null, TRAAG);
+    const net = maakNet(), jan = await metNaam(t, net, "Jan", null, TRAAG), els = await metNaam(t, net, "Els", null, TRAAG);
     const { id } = await jan.vraag("deel", { inhoud: testBord() });
     await jan.vraag("link", { rechten: ALLES });
     jan.kijk(id);
@@ -199,7 +255,7 @@ test("verbinding even weg, en de app van de eigenaar opnieuw geopend", async t =
 
     jan.stop();
     const jan2 = persoon(t, net, jan.opslag, null, TRAAG);
-    await jan2.start();
+    await jan2.start("Jan");
     jan2.kijk(id);
     await jan2.wacht("bord", d => d.bord.ploegen.length === 3);
     const n = els.berichten.length;
@@ -210,7 +266,7 @@ test("verbinding even weg, en de app van de eigenaar opnieuw geopend", async t =
 });
 
 test("onderweg is niets leesbaar, en een herhaald of vervalst bericht doet niets", async t => {
-    const net = maakNet(), jan = await metAccount(t, net, "Jan"), els = await metAccount(t, net, "Els");
+    const net = maakNet(), jan = await metNaam(t, net, "Jan"), els = await metNaam(t, net, "Els");
     const { id } = await jan.vraag("deel", { inhoud: testBord() });
     jan.kijk(id);
     await jan.vraag("uitnodigen", { naam: "Els", rechten: ALLES });
@@ -239,7 +295,7 @@ test("onderweg is niets leesbaar, en een herhaald of vervalst bericht doet niets
 test("de radio werkt het gedeelde bord bij, tot de eigenaar ze uitzet", async t => {
     let bij = null;
     const radio = { start: b => { bij = b; }, stop: () => { bij = null; } };
-    const net = maakNet(), jan = await metAccount(t, net, "Jan", radio);
+    const net = maakNet(), jan = await metNaam(t, net, "Jan", radio);
     const { id } = await jan.vraag("deel", { inhoud: testBord(), radio: true });
     jan.kijk(id);
     bij.gebruikers([{ name: "SANTO-99 | Kai", channel: 52226 }]);
