@@ -46,6 +46,11 @@ const RADIO_KANALEN = [
     { id: 53165, naam: "Incidenten › ICK 3" }
 ];
 
+/* Kanalen van de NIEUWE radio (kanaal-id is tekst, bv. "01jabc..."), op naam.
+   Leeg = iedereen op de nieuwe radio telt mee (burgers worden altijd overgeslagen).
+   Vul hier de juiste namen in zodra ze gekend zijn, bv. "BPD Algemeen". */
+const NIEUWE_RADIO_KANALEN = [];
+
 /* Zoveel keer na elkaar moet een ploeg ontbreken voor ze van het bord gaat:
    één haperend antwoord van de radio haalt zo niemand weg. */
 const RADIO_MISSEN = 2;
@@ -439,7 +444,10 @@ function inKanaal(gebruiker){
     return [].concat(ruw === undefined || ruw === null ? [] : ruw).some(k => {
         const kid = k && typeof k === "object" ? (k.id !== undefined ? k.id : k.channelId) : k;
         const naam = String(k && typeof k === "object" ? k.name || "" : k).replace(/\s+/g, " ").trim().toLowerCase();
-        return RADIO_KANALEN.some(r => Number(kid) === r.id || naam === r.naam.toLowerCase());
+        if(RADIO_KANALEN.some(r => Number(kid) === r.id || naam === r.naam.toLowerCase())) return true;
+        /* Nieuwe radio: het id is tekst en geen getal */
+        const nieuw = typeof kid === "string" && kid.trim() !== "" && !/^\d+$/.test(kid.trim());
+        return nieuw && (!NIEUWE_RADIO_KANALEN.length || NIEUWE_RADIO_KANALEN.some(n => naam === n.toLowerCase()));
     });
 }
 

@@ -514,6 +514,7 @@ function tekenBalk(){
     const r = $("#radioKnop"), aantal = Bord.open(bord).length;
     r.dataset.stand = radioAan() ? radioStand.soort : "uit";
     r.querySelector("span").textContent = radioAan() ? radioStand.tekst : "Radio uit";
+    r.title = radioAan() && radioStand.soort === "fout" && radioStand.uitleg ? radioStand.uitleg + ". Klik om de radio uit te zetten." : "Radio aan of uit";
     r.setAttribute("aria-pressed", String(radioAan()));
     $("#undoKnop").disabled = deel ? !deel.klaar || !deel.undo : !vorige.length;
     $("#nieuwKnop").disabled = !mag("meldingen");
@@ -653,6 +654,41 @@ function tekenLade(){
     tekenBeheer();
 }
 
+/* Beheer > Radio: welke server en de sleutel. De sleutel blijft op deze computer (localStorage). */
+function tekenRadioBeheer(){
+    const i = Radio.instelling();
+    const server = Radio.SERVERS[i.server];
+    const heeft = !!i.sleutels[i.server];
+    return [
+        h("h3", null, "Radio"),
+        h("p.hint", null, "De ploegen op de radio komen vanzelf op het bord. Daarvoor is een sleutel van BelgiëPD nodig. Hij blijft enkel op deze computer."),
+        h("div.radioServer", { role: "group", "aria-label": "Radioserver" },
+            Object.entries(Radio.SERVERS).map(([sleutel, s]) => h("button", {
+                type: "button", "aria-pressed": String(i.server === sleutel), data: { beheer: "radio " + sleutel },
+                onclick: () => { Radio.zet({ server: sleutel }); tekenBeheer(); }
+            }, s.naam))),
+        h("label.radioSleutel", null, "Sleutel voor " + server.naam,
+            h("input", {
+                type: "password", autocomplete: "off", spellcheck: false,
+                placeholder: heeft ? "Sleutel ingevuld. Plak een nieuwe om te vervangen" : "Plak hier de sleutel",
+                data: { beheer: "radioSleutel", houd: "radioSleutel" },
+                onchange: e => {
+                    const nieuw = e.target.value.trim();
+                    if(!nieuw) return;
+                    Radio.zet({ sleutels: { [i.server]: nieuw } });
+                    e.target.value = "";
+                    toast("Sleutel voor " + server.naam + " bewaard");
+                    tekenBeheer();
+                }
+            })),
+        heeft ? h("button.breed", {
+            type: "button", data: { beheer: "radioWis" },
+            onclick: () => { Radio.zet({ sleutels: { [i.server]: "" } }); toast("Sleutel voor " + server.naam + " gewist"); tekenBeheer(); }
+        }, "Sleutel voor " + server.naam + " wissen") : "",
+        radioStand.soort === "fout" && radioStand.uitleg ? h("p.hint.radioFout", null, radioStand.uitleg) : ""
+    ];
+}
+
 /* Wie het meeste meldingen had, staat bovenaan */
 function tekenBurgers(){
     const actief = document.activeElement && document.activeElement.dataset.burger;
@@ -727,6 +763,8 @@ function tekenBeheer(){
         ] : []),
         document.fullscreenEnabled ? schakelaar("Volledig scherm", !!document.fullscreenElement, () =>
             (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})) : "",
+        h("hr"),
+        ...tekenRadioBeheer(),
         h("hr"),
         h("h3", null, "Dienst"),
         h("p.hint", null, "Wist de meldingen, de notities, het logboek en de tellers. De ploegen en burgers blijven staan en de nummering begint opnieuw bij #1."),
@@ -1666,9 +1704,9 @@ function startRadio(){
             radioStand = radioOk();
             if(wijziging){ Bord.telShift(bord); bewaar(); teken(); } else tekenBalk();
         },
-        fout: f => {
-            console.warn("Radio:", f);
-            radioStand = { soort: "fout", tekst: "Radio onbereikbaar" };
+        fout: (uitleg, kort) => {
+            console.warn("Radio:", uitleg);
+            radioStand = { soort: "fout", tekst: kort || "Radio onbereikbaar", uitleg };
             tekenBalk();
         }
     });
