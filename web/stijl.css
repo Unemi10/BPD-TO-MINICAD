@@ -492,6 +492,7 @@ main { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 .kaartKnoppen { position: absolute; right: 12px; top: 12px; left: 44px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; pointer-events: none; }
 .kaartKnoppen button { pointer-events: auto; min-height: 34px; }
 .kaartKnoppen button:disabled { opacity: 1; color: var(--zacht); }
+.kaartKnoppen #kaartModus[aria-pressed=true] { color: var(--blauwLicht); border-color: var(--blauw); }
 .kaartKnoppen #slotKnop[aria-pressed=true] { background: var(--depannage); border-color: var(--depannage); color: #241200; }
 .los .pin { cursor: move; touch-action: none; }
 .los .pin span { box-shadow: 0 0 0 4px var(--depannage), 0 2px 8px 4px rgb(0 0 0 / .5); }
