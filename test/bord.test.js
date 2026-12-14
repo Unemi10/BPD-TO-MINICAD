@@ -219,6 +219,16 @@ test("radio: enkel onze kanalen, koppels samen, geen burgers", () => {
     assert.deepEqual(b.ploegen.map(p => [p.naam, p.spelers.join("+")]), [["SANTO-12", "Jan+Piet"]]);
 });
 
+test("nieuwe radio: kanaal-id als tekst telt mee, oude onbekende kanalen niet, geen burgers", () => {
+    const b = Bord.nieuwBord();
+    const nieuw = [{ id: "01jabc123", name: "BPD Algemeen" }];
+    Bord.syncRadio(b, [
+        op("INP-12 | Peeters", nieuw), op("SANTO-4 | An", nieuw), op("BURG | Els", nieuw),
+        op("WYCAN-3 | Tom", [{ id: 999, name: "Ander kanaal" }]), op("SANTO-5 | Bo", [{ id: "", name: "" }])
+    ]);
+    assert.deepEqual(b.ploegen.map(p => p.naam).sort(), ["INP-12", "SANTO-4"]);
+});
+
 test("radio: één gemist antwoord haalt niemand weg, bezige ploegen blijven", () => {
     const b = Bord.nieuwBord();
     const lijst = [op("SANTO-1 | A"), op("SANTO-2 | B")];
