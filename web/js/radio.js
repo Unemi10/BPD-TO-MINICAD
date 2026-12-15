@@ -1,37 +1,31 @@
 /* RADIO.JS — haalt elke 12 seconden op wie er op de radio zit.
-   Nieuwe radio van BelgiëPD: GET /api/v1/radio/users, met een sleutel (Bearer, recht "radio-users:read").
+   Radio van BelgiëPD: GET https://app.belgiepd.be/api/v1/radio/users, met een sleutel
+   (Bearer, recht "radio-users:read").
    De sleutel staat enkel in localStorage op deze computer, NOOIT in de code of de repo:
-   de repo is openbaar. Je vult hem in onder Beheer > Radio. */
+   de repo is openbaar. De TO vult hem één keer in onder Beheer > Radio. */
 (function(){
 "use strict";
 
-const SERVERS = {
-    beta: { naam: "Beta", adres: "https://beta.belgiepd.be/api/v1/radio/users" },
-    main: { naam: "Main", adres: "https://app.belgiepd.be/api/v1/radio/users" }   /* vermoedelijk, nog te bevestigen */
-};
+const ADRES = "https://app.belgiepd.be/api/v1/radio/users";
 const INSTELLING = "toMinicad.radio";
 const ELKE_MS = 12000;
 
-/* { server: "beta" | "main", sleutels: { beta: "", main: "" } } */
-function instelling(){
-    const i = { server: "beta", sleutels: { beta: "", main: "" } };
+/* De sleutel op deze computer, of "" */
+function sleutel(){
     try{
         const ruw = JSON.parse(localStorage.getItem(INSTELLING));
-        if(ruw && SERVERS[ruw.server]) i.server = ruw.server;
-        if(ruw && ruw.sleutels) Object.keys(SERVERS).forEach(s => { if(typeof ruw.sleutels[s] === "string") i.sleutels[s] = ruw.sleutels[s]; });
+        if(ruw && typeof ruw.sleutel === "string") return ruw.sleutel;
+        /* Van vroeger, met Beta en Main: enkel die van Main blijft */
+        if(ruw && ruw.sleutels && typeof ruw.sleutels.main === "string") return ruw.sleutels.main;
     }catch(e){}
-    return i;
+    return "";
 }
 
 /* Alles wat nu de radio ophaalt (het gewone bord en een gedeeld bord), om te herstarten na een wijziging */
 const lopend = new Set();
 
-function zet(wijziging){
-    const i = instelling();
-    if(wijziging.server && SERVERS[wijziging.server]) i.server = wijziging.server;
-    if(wijziging.sleutels) Object.assign(i.sleutels, wijziging.sleutels);
-    Object.keys(i.sleutels).forEach(s => { i.sleutels[s] = String(i.sleutels[s] || "").trim(); });
-    try{ localStorage.setItem(INSTELLING, JSON.stringify(i)); }catch(e){}
+function zetSleutel(nieuw){
+    try{ localStorage.setItem(INSTELLING, JSON.stringify({ sleutel: String(nieuw || "").trim() })); }catch(e){}
     [...lopend].forEach(herstart => herstart());     /* kopie: herstarten haalt uit de lijst en zet terug */
 }
 
@@ -55,17 +49,16 @@ function maak(){
         const haal = async () => {
             let data = null, probleem = null;
             try{
-                const i = instelling();
-                const sleutel = i.sleutels[i.server];
-                if(!sleutel) throw fout("Geen radiosleutel", "Geen sleutel voor " + SERVERS[i.server].naam + ": vul hem in onder Beheer > Radio");
+                const s = sleutel();
+                if(!s) throw fout("Geen radiosleutel", "Nog geen sleutel: vul hem in onder Beheer > Radio");
                 let antwoord;
                 try{
-                    antwoord = await fetch(SERVERS[i.server].adres, {
-                        headers: { Accept: "application/json", Authorization: "Bearer " + sleutel },
+                    antwoord = await fetch(ADRES, {
+                        headers: { Accept: "application/json", Authorization: "Bearer " + s },
                         signal: AbortSignal.timeout(10000)
                     });
                 }catch(e){
-                    throw fout("Radio onbereikbaar", "Geen verbinding met " + SERVERS[i.server].naam);
+                    throw fout("Radio onbereikbaar", "Geen verbinding met de radio van BelgiëPD");
                 }
                 if(antwoord.status === 401) throw fout("Radiosleutel ongeldig", "De sleutel werd geweigerd (401)");
                 if(antwoord.status === 403) throw fout("Sleutel zonder radiorecht", "De sleutel heeft het recht radio-users:read niet (403)");
@@ -91,5 +84,5 @@ function maak(){
     return { start, stop: () => { stop(); bijNu = null; } };
 }
 
-window.Radio = Object.assign(maak(), { maak, SERVERS, instelling, zet });
+window.Radio = Object.assign(maak(), { maak, sleutel, zetSleutel, heeftSleutel: () => !!sleutel() });
 })();

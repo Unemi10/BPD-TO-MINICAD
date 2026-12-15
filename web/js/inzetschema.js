@@ -37,17 +37,10 @@ const WOORDEN = { interventie: "interventie-eenheden", santo: "SANTO-ploegen", e
 /* "SANTO-12" → "SANTO", "AE-T 2" → "AE" */
 const roepVan = (p) => ((/^[A-Z.]+/i.exec(p.naam) || [""])[0]).toUpperCase().replace(/\./g, "");
 
-/* De kleine tags onder de naam van een ploeg: eerst haar soort, dan de kenmerken
-   van de radio (TO, R, SIGNA). Enkel politie krijgt een soort,
-   behalve de gewone ploegen (ZONDER_TAG).
-   Een andere tekst dan de roepnaam? Zet ze in TAG_NAAM. */
-const ZONDER_TAG = ["SANTO", "WYCAN"];
-const TAG_NAAM = { CANINE: "K9", K: "K9" };
-
+/* De kleine tags onder de naam van een ploeg: enkel de kenmerken van de radio (TO, R, SIGNA).
+   De soort (SIGMA, MIKE, ...) staat er bewust niet bij: die staat al in de roepnaam. */
 function tagsVan(p){
-    const roep = roepVan(p), soort = TAG_NAAM[roep] || roep;
-    const eigen = p.dienst === "Politie" && soort && soort !== p.naam && !ZONDER_TAG.includes(roep) ? [soort] : [];
-    return [...new Set(eigen.concat(p.tags))];
+    return [...new Set(p.tags)];
 }
 
 const isVan = (p, regel) => roepVan(p) === regel.roep || (regel.ook || []).includes(roepVan(p)) || (!!regel.kenmerk && p.tags.includes(regel.kenmerk));
@@ -104,6 +97,20 @@ function overzicht(ploegen){
     return tel(ploegen).map(r => Object.assign(r, { kan: kan.has(r.roep) }));
 }
 
-uit.Inzet = { SCHEMA, stand, tel, omschakelen, overzicht, roepVan, tagsVan };
+/* Hoeveel politieploegen kunnen omschakelen, volgens hun kenmerk op de radio: (R) en (LRD).
+   Enkel wat er minstens één keer is: [{ code, naar, n, ploegen }] */
+const OMSCHAKEL = [
+    { code: "R",   naar: "RAGO" },
+    { code: "LRD", naar: "LRD (COBRA)" }
+];
+function omschakelKlaar(ploegen){
+    const pol = ploegen.filter(p => p.dienst === "Politie");
+    return OMSCHAKEL.map(k => {
+        const met = pol.filter(p => (p.tags || []).includes(k.code));
+        return { code: k.code, naar: k.naar, n: met.length, ploegen: met.map(p => p.naam) };
+    }).filter(k => k.n);
+}
+
+uit.Inzet = { SCHEMA, OMSCHAKEL, stand, tel, omschakelen, overzicht, omschakelKlaar, roepVan, tagsVan };
 
 })(typeof module !== "undefined" ? module.exports : window);

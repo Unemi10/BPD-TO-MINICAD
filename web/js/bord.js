@@ -38,18 +38,9 @@ const DIENST_WOORDEN = [
 
 const AFLOPEN = ["Aanhouding", "PV opgesteld", "Boete", "Verwittiging", "Niets aangetroffen"];
 
-/* Enkel wie in een van deze radiokanalen zit, komt als ploeg op het bord */
-const RADIO_KANALEN = [
-    { id: 52226, naam: "Meldkamer › Astrid" },
-    { id: 53163, naam: "Incidenten › ICK 1" },
-    { id: 53164, naam: "Incidenten › ICK 2" },
-    { id: 53165, naam: "Incidenten › ICK 3" }
-];
-
-/* Kanalen van de NIEUWE radio (kanaal-id is tekst, bv. "01jabc..."), op naam.
-   Leeg = iedereen op de nieuwe radio telt mee (burgers worden altijd overgeslagen).
-   Vul hier de juiste namen in zodra ze gekend zijn, bv. "BPD Algemeen". */
-const NIEUWE_RADIO_KANALEN = [];
+/* Radiokanalen: bord.kanalen = wat de radio liet zien ({ id, naam, aantal }),
+   bord.kanalenUit = de id's die de TO uitvinkte. Een nieuw kanaal staat vanzelf aan. */
+const MAX_KANALEN = 60;
 
 /* Zoveel keer na elkaar moet een ploeg ontbreken voor ze van het bord gaat:
    één haperend antwoord van de radio haalt zo niemand weg. */
@@ -62,7 +53,7 @@ const GESLOTEN_MAX = 200;
 /* ---------- Basis ---------- */
 
 function nieuwBord(){
-    return { versie: 2, volgnr: 0, start: Date.now(), ploegen: [], meldingen: [], log: [], tellingen: {}, burgers: [], shift: null };
+    return { versie: 2, volgnr: 0, start: Date.now(), ploegen: [], meldingen: [], log: [], tellingen: {}, burgers: [], shift: null, kanalen: [], kanalenUit: [] };
 }
 
 /* De shift van de TO: { wie: id van het profiel of null, begin, ploegen, open }.
@@ -439,16 +430,50 @@ function wisLog(bord){
 /* ---------- Radio ---------- */
 
 /* Zit deze gebruiker in een van onze kanalen? */
-function inKanaal(gebruiker){
+/* Id en naam van elk kanaal van een gebruiker */
+function kanalenVan(gebruiker){
     const ruw = gebruiker.channels !== undefined ? gebruiker.channels : gebruiker.channel;
-    return [].concat(ruw === undefined || ruw === null ? [] : ruw).some(k => {
-        const kid = k && typeof k === "object" ? (k.id !== undefined ? k.id : k.channelId) : k;
-        const naam = String(k && typeof k === "object" ? k.name || "" : k).replace(/\s+/g, " ").trim().toLowerCase();
-        if(RADIO_KANALEN.some(r => Number(kid) === r.id || naam === r.naam.toLowerCase())) return true;
-        /* Nieuwe radio: het id is tekst en geen getal */
-        const nieuw = typeof kid === "string" && kid.trim() !== "" && !/^\d+$/.test(kid.trim());
-        return nieuw && (!NIEUWE_RADIO_KANALEN.length || NIEUWE_RADIO_KANALEN.some(n => naam === n.toLowerCase()));
+    return [].concat(ruw === undefined || ruw === null ? [] : ruw).map(k => {
+        const id = String(k && typeof k === "object" ? (k.id !== undefined ? k.id : k.channelId) : k).trim().slice(0, 60);
+        const naam = String(k && typeof k === "object" ? k.name || "" : k).replace(/\s+/g, " ").trim().slice(0, 60);
+        return { id, naam: naam || id };
+    }).filter(k => k.id && k.id !== "undefined" && k.id !== "null");
+}
+
+/* Telt mee als de gebruiker op minstens één kanaal zit dat niet uitgevinkt is */
+function inKanaal(bord, gebruiker){
+    const uit = bord.kanalenUit || [];
+    return kanalenVan(gebruiker).some(k => !uit.includes(k.id));
+}
+
+/* Zet een kanaal aan of uit. Ploegen die enkel daar zaten, verdwijnen bij de volgende ronde
+   zoals bij het verlaten van de radio (wie bezig is, blijft staan). */
+function zetKanaal(bord, id, aan){
+    id = String(id);
+    const uit = bord.kanalenUit.filter(x => x !== id);
+    if(!aan) uit.push(id);
+    bord.kanalenUit = uit;
+    const k = bord.kanalen.find(x => x.id === id);
+    log(bord, "radio", "Kanaal " + (k ? k.naam : id) + (aan ? " aan" : " uit"));
+}
+
+/* Onthoudt de kanalen die de radio liet zien, met hoeveel mensen erop. Geeft true bij een nieuw kanaal of naam. */
+function bewaarKanalen(bord, gebruikers){
+    const aantal = new Map();
+    gebruikers.forEach(g => { if(g && typeof g === "object") kanalenVan(g).forEach(k => {
+        const x = aantal.get(k.id) || { id: k.id, naam: k.naam, aantal: 0 };
+        x.aantal++; aantal.set(k.id, x);
+    }); });
+    let nieuw = false;
+    bord.kanalen.forEach(k => {
+        const x = aantal.get(k.id), n = x ? x.aantal : 0;
+        k.aantal = n;                      /* stil: een gemist antwoord mag niets doen hertekenen */
+        if(x && x.naam !== k.naam){ k.naam = x.naam; nieuw = true; }
     });
+    aantal.forEach(x => { if(!bord.kanalen.some(k => k.id === x.id)){ bord.kanalen.push(x); nieuw = true; } });
+    bord.kanalen.sort((a, b) => a.naam.localeCompare(b.naam, "nl", { numeric: true }));
+    if(bord.kanalen.length > MAX_KANALEN) bord.kanalen = bord.kanalen.filter(k => k.aantal || bord.kanalenUit.includes(k.id)).slice(0, MAX_KANALEN);
+    return nieuw;
 }
 
 /* Trekt het bord gelijk met de gebruikers op de radio.
@@ -456,10 +481,11 @@ function inKanaal(gebruiker){
 function syncRadio(bord, gebruikers){
 
     const online = new Map();
+    let gewijzigd = bewaarKanalen(bord, gebruikers);
 
     gebruikers.forEach(g => {
 
-        if(!g || typeof g.name !== "string" || !inKanaal(g)) return;
+        if(!g || typeof g.name !== "string" || !inKanaal(bord, g)) return;
 
         const r = R.parseRadioName(g.name);
         if(!r.roepnummer || R.dienstVoor(r.roepnummer, "") === "Burgers") return;
@@ -469,8 +495,6 @@ function syncRadio(bord, gebruikers){
         r.kenmerken.forEach(k => { if(!item.tags.includes(k)) item.tags.push(k); });
         online.set(r.roepnummer, item);
     });
-
-    let gewijzigd = false;
 
     online.forEach((item, naam) => {
 
@@ -580,7 +604,7 @@ uit.Bord = {
     inmelden, uitmelden, zetStatus, haalAf, koppel, telling, zetTelling, dienstenVoor, dienstenVan, voorstel,
     burger, burgersToevoegen, zetBurger, zetBurgerAantal, burgerWeg, burgersVan,
     maakMelding, wijzigMelding, notitie, sluit, heropen, nieuweDienst, wisMeldingen, wisPloegen, wisLog,
-    syncRadio, verslag
+    syncRadio, zetKanaal, verslag
 };
 
 })(typeof module !== "undefined" ? module.exports : window);

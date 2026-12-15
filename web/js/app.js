@@ -271,12 +271,19 @@ function tekenPloegen(){
 function inzetRij(){
     if(!voorkeur.inzet || !bord.ploegen.some(p => p.dienst === "Politie")) return "";
     const rijdt = Inzet.overzicht(bord.ploegen).filter(r => r.n).sort((a, b) => (b.over > 0) - (a.over > 0) || b.vol - a.vol);
+    const klaar = Inzet.omschakelKlaar(bord.ploegen);
+    if(!rijdt.length && !klaar.length) return "";
+    /* Een klik op een knopje toont het hele inzetschema */
     return h("div.inzetRij", null,
-        rijdt.map(r => h("button.inzetChip" + (r.over ? ".over" : r.vol ? ".vol" : ""), { type: "button", title: inzetTekst(r), onclick: e => inzetMenu(e.currentTarget) },
+        rijdt.map(r => h("button.inzetChip" + (r.over ? ".over" : r.vol ? ".vol" : ""), { type: "button", title: inzetTekst(r) + ". Klik voor het hele inzetschema.", onclick: e => inzetMenu(e.currentTarget) },
             r.roep + " " + r.n + (r.max && !r.tekort.length ? "/" + r.max : ""),
             r.over ? h("b", null, r.tekort.length ? "te weinig ploegen" : r.over + " te veel") : r.vol ? h("b", null, "vol") : null)),
-        h("button.inzetChip", { type: "button", title: "Wie kan omschakelen volgens het inzetschema?", onclick: e => inzetMenu(e.currentTarget) }, "Inzetschema"));
+        /* Wie kan omschakelen: (R) en (LRD) met hun aantal */
+        klaar.map(k => h("button.inzetChip.kenmerk", { type: "button", title: omschakelTekst(k) + ". Klik voor het hele inzetschema.", onclick: e => inzetMenu(e.currentTarget) },
+            "(" + k.code + ") " + k.n)));
 }
+
+const omschakelTekst = k => (k.n === 1 ? "1 ploeg kan" : k.n + " ploegen kunnen") + " omschakelen naar " + k.naar + ": " + k.ploegen.join(", ");
 
 const inzetTekst = r =>
     r.tekort.length ? "Nog niet toegelaten: " + r.tekort.join(", ")
@@ -292,6 +299,7 @@ function inzetMenu(anker){
     menu(anker,
         h("strong.menuKop", null, "Inzetschema"),
         h("p.hint", null, nu.interventie + " interventie-eenheden, " + nu.eenheden + " eenheden, " + nu.spelers + " spelers"),
+        ...Inzet.omschakelKlaar(bord.ploegen).map(k => h("p.hint.omschakel", null, h("b", null, "(" + k.code + ") " + k.n), " " + omschakelTekst(k))),
         h("ul.inzetLijst", null, Inzet.overzicht(bord.ploegen).map(r =>
             h("li" + (r.over || r.vol ? ".vol" : r.kan ? ".kan" : ""), null,
                 h("b", { title: r.naam }, r.roep),
@@ -299,11 +307,26 @@ function inzetMenu(anker){
                 h("span", null, inzetTekst(r))))));
 }
 
+/* Een lege plek: icoon, titel, uitleg en eventueel één knop. Rustig en in het midden. */
+function legeStaat(soort, naam, titel, tekst, knop){
+    return h("div.legeStaat." + soort, null,
+        h("span.legeIcoon", null, icoon(naam)),
+        h("b.legeTitel", null, titel),
+        h("p", null, tekst),
+        knop ? h("button.hoofd", { type: "button", onclick: knop.doe }, knop.tekst) : "");
+}
+
 function leegPloegen(){
-    if(bord.ploegen.length) return h("p.leeg", null, "Geen ploeg gevonden met deze zoekopdracht of filter.");
-    return h("div.leeg", null,
-        h("p", null, voorkeur.radio ? "Nog geen ploegen. Wie op de radio zit, verschijnt hier vanzelf." : "Nog geen ploegen. De radio staat uit."),
-        h("button", { type: "button", onclick: () => openLade("ladePloeg") }, "Zelf een ploeg toevoegen"));
+    if(bord.ploegen.length) return legeStaat("klein", "zoek", "Geen ploeg gevonden", "Niets past bij deze zoekopdracht of filter.");
+    if(!deel && !Radio.heeftSleutel())
+        return legeStaat("", "radio", "Nog geen ploegen in dienst",
+            "Vul één keer je radiosleutel in, dan verschijnen de ploegen op de radio hier vanzelf.",
+            { tekst: "Radiosleutel invullen", doe: toonRadioSleutel });
+    return legeStaat("", "radio", "Nog geen ploegen in dienst",
+        voorkeur.radio || deel
+            ? "Ploegen verschijnen vanzelf zodra ze op de radio zitten. Of voeg er zelf een toe."
+            : "De radio staat uit. Zet hem aan in de bovenbalk, of voeg zelf een ploeg toe.",
+        mag("inmelden") ? { tekst: "Zelf een ploeg toevoegen", doe: () => openLade("ladePloeg") } : null);
 }
 
 function ploegKaartje(p){
@@ -412,7 +435,9 @@ function tekenMeldingen(){
     open.forEach((m, i) => rijen[i % n].append(meldingKaart(m)));
 
     $("#meldingen").replaceChildren(
-        open.length ? h("div.meldingKolommen", null, rijen) : h("p.leeg", null, "Geen open meldingen. Maak er een met de knop hierboven of met de toets N."),
+        open.length ? h("div.meldingKolommen", null, rijen) : legeStaat("", "vink", "Geen open meldingen",
+            dicht.length ? "Alles is afgehandeld. Een nieuwe melding maak je met de knop hierboven of met de toets N."
+                         : "Een nieuwe melding maak je met de knop hierboven of met de toets N."),
         dicht.length ? h("details.gesloten", { open: geslotenOpen, ontoggle: e => { geslotenOpen = e.target.open; } },
             h("summary", null, "Afgesloten (" + dicht.length + ")"),
             h("div.geslotenLijst", null, dicht.map(m => h("div.geslotenRij", null,
@@ -673,38 +698,64 @@ function tekenLade(){
     tekenBeheer();
 }
 
-/* Beheer > Radio: welke server en de sleutel. De sleutel blijft op deze computer (localStorage). */
+/* Beheer > Radio: de sleutel. Hij blijft op deze computer (localStorage), nooit in de code. */
 function tekenRadioBeheer(){
-    const i = Radio.instelling();
-    const server = Radio.SERVERS[i.server];
-    const heeft = !!i.sleutels[i.server];
+    const heeft = Radio.heeftSleutel();
     return [
         h("h3", null, "Radio"),
-        h("p.hint", null, "De ploegen op de radio komen vanzelf op het bord. Daarvoor is een sleutel van BelgiëPD nodig. Hij blijft enkel op deze computer."),
-        h("div.radioServer", { role: "group", "aria-label": "Radioserver" },
-            Object.entries(Radio.SERVERS).map(([sleutel, s]) => h("button", {
-                type: "button", "aria-pressed": String(i.server === sleutel), data: { beheer: "radio " + sleutel },
-                onclick: () => { Radio.zet({ server: sleutel }); tekenBeheer(); }
-            }, s.naam))),
-        h("label.radioSleutel", null, "Sleutel voor " + server.naam,
+        h("p.hint", null, heeft
+            ? "De radio verbindt vanzelf bij het opstarten. De sleutel blijft enkel op deze computer."
+            : "Plak hier één keer de sleutel van BelgiëPD. Daarna verbindt de radio vanzelf bij elk opstarten."),
+        h("label.radioSleutel", null, "Radiosleutel",
             h("input", {
-                type: "password", autocomplete: "off", spellcheck: false,
+                id: "radioSleutel", type: "password", autocomplete: "off", spellcheck: false,
                 placeholder: heeft ? "Sleutel ingevuld. Plak een nieuwe om te vervangen" : "Plak hier de sleutel",
                 data: { beheer: "radioSleutel", houd: "radioSleutel" },
                 onchange: e => {
                     const nieuw = e.target.value.trim();
                     if(!nieuw) return;
-                    Radio.zet({ sleutels: { [i.server]: nieuw } });
                     e.target.value = "";
-                    toast("Sleutel voor " + server.naam + " bewaard");
+                    zetRadioAan();
+                    Radio.zetSleutel(nieuw);
+                    toast("Radiosleutel bewaard");
                     tekenBeheer();
                 }
             })),
         heeft ? h("button.breed", {
             type: "button", data: { beheer: "radioWis" },
-            onclick: () => { Radio.zet({ sleutels: { [i.server]: "" } }); toast("Sleutel voor " + server.naam + " gewist"); tekenBeheer(); }
-        }, "Sleutel voor " + server.naam + " wissen") : "",
-        radioStand.soort === "fout" && radioStand.uitleg ? h("p.hint.radioFout", null, radioStand.uitleg) : ""
+            onclick: () => { Radio.zetSleutel(""); toast("Radiosleutel gewist"); tekenBeheer(); }
+        }, "Radiosleutel wissen") : "",
+        radioStand.soort === "fout" && radioStand.uitleg ? h("p.hint.radioFout", null, radioStand.uitleg) : "",
+        ...tekenKanalen()
+    ];
+}
+
+/* Welke radiokanalen op het bord komen. Het bord onthoudt de kanalen die de radio liet zien;
+   een nieuw kanaal staat vanzelf aan. */
+function tekenKanalen(){
+    const lijst = bord.kanalen || [], uit = bord.kanalenUit || [];
+    const kan = mag("beheer");
+    return [
+        h("h4.kanaalTitel", null, "Kanalen op het bord"),
+        lijst.length
+            ? h("p.hint", null, kan
+                ? "Vink een kanaal uit om de ploegen ervan van het bord te houden. Wie op dat kanaal met een melding bezig is, blijft staan. Een nieuw kanaal staat vanzelf aan."
+                : "Enkel wie Beheer mag, kan de kanalen kiezen.")
+            : h("p.hint", null, "De kanalen verschijnen hier zodra de radio verbonden is."),
+        lijst.length ? h("div.kanalen", null, lijst.map(k => {
+            const aan = !uit.includes(k.id);
+            return h("button.schakelaar" + (k.aantal ? "" : ".kanaalLeeg"), {
+                type: "button", role: "switch", "aria-checked": String(aan), disabled: !kan,
+                data: { beheer: "kanaal " + k.id },
+                title: (aan ? "Uitvinken" : "Aanvinken") + ": " + k.naam,
+                onclick: () => doe("zetKanaal", k.id, !aan)
+            }, h("span", null, k.naam, h("small", null, k.aantal ? k.aantal + " op de radio" : "niemand")), h("i"));
+        })) : "",
+        lijst.length > 1 && kan ? h("div.kanaalKnoppen", null,
+            h("button", { type: "button", data: { beheer: "kanalenAlle" },
+                onclick: () => lijst.filter(k => uit.includes(k.id)).forEach(k => doe("zetKanaal", k.id, true)) }, "Alle aan"),
+            h("button", { type: "button", data: { beheer: "kanalenGeen" },
+                onclick: () => lijst.filter(k => !uit.includes(k.id)).forEach(k => doe("zetKanaal", k.id, false)) }, "Alle uit")) : ""
     ];
 }
 
@@ -1791,7 +1842,20 @@ function startRadio(){
         }
     });
 }
+/* Zonder sleutel brengt de radioknop je naar de plek om hem in te vullen */
+function toonRadioSleutel(){
+    openLade("ladeBeheer");
+    setTimeout(() => { const v = $("#radioSleutel"); if(v){ v.scrollIntoView({ block: "center" }); v.focus(); } }, 60);
+}
+function zetRadioAan(){
+    if(deel || voorkeur.radio) return;
+    voorkeur.radio = true;
+    bewaarVoorkeur();
+    startRadio();
+    teken();
+}
 $("#radioKnop").onclick = () => {
+    if(!deel && !Radio.heeftSleutel()){ zetRadioAan(); toonRadioSleutel(); return; }
     if(deel){
         if(!deel.klaar || !deel.info.eigen) toast("Enkel de eigenaar van het bord kan de radio aan- of uitzetten");
         else vraagSamen("radio", { aan: !radioAan() });
@@ -1915,7 +1979,10 @@ else if(!bord.shift) startShift();
 new ResizeObserver(() => { if(kolommen() !== kolommenNu) teken(); }).observe($("#meldingen"));
 tik();
 setInterval(tik, 1000);
-if(voorkeur.radio && !deel) startRadio();
+/* Bij elk opstarten verbindt de radio vanzelf, ook als hij de vorige keer uit stond */
+if(!voorkeur.radio){ voorkeur.radio = true; bewaarVoorkeur(); }
+if(!deel) startRadio();
+if(!Radio.heeftSleutel()) setTimeout(() => toast("Vul één keer je radiosleutel in onder Beheer > Radio"), 1500);
 if(Samen.kan) startSamen();
 if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => {});
 

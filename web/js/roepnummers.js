@@ -37,18 +37,19 @@ const RADIO_TWEE_CIJFERS = ["Ambulance"];
 const RADIO_KENMERKEN = [
     { code: "TO",    uitleg: "Terreinondersteuner in dienst" },
     { code: "R",     uitleg: "Kan omschakelen naar RAGO (politiehelikopter)" },
+    { code: "LRD",   uitleg: "Kan omschakelen naar LRD (COBRA)" },
     { code: "SIGNA", uitleg: "SIGNA" }
 ];
 
 /* Herkenning van de kenmerken in de radionaam:
    - met haakjes, overal in de naam:
-       "(TO)", "[TO]", "(T.O.)", "(R)", "[R]", "(SIGNA)", "[SIGNA]"     */
-const KENMERK_HAAKJES = /[\(\[\{]\s*(T\.?\s?O\.?|R|SIGNA)\s*[\)\]\}]/gi;
+       "(TO)", "[TO]", "(T.O.)", "(R)", "[R]", "(LRD)", "(SIGNA)", "[SIGNA]"     */
+const KENMERK_HAAKJES = /[\(\[\{]\s*(T\.?\s?O\.?|R|LRD|SIGNA)\s*[\)\]\}]/gi;
 
-/* - "SIGNA" als los woord zonder haakjes, overal in de naam
-     ("SANTO-112 SIGNA | Owen", "SANTO-112 | Owen SIGNA"),
-     maar niet als SIGNA zelf het roepnummer is ("SIGNA-1 | Jan")          */
-const KENMERK_SIGNA = /(^|[\s|*,;:\-–])SIGNA(?!\s*[-–]?\s*\d)(?=$|[\s|*,.;:!])/gi;
+/* - "SIGNA" of "LRD" als los woord zonder haakjes, overal in de naam
+     ("SANTO-112 SIGNA | Owen", "SANTO-112 LRD | Owen"),
+     maar niet als het zelf het roepnummer is ("SIGNA-1 | Jan", "LRD-1 | Jan")          */
+const KENMERK_SIGNA = /(^|[\s|*,;:\-–])(SIGNA|LRD)(?!\s*[-–]?\s*\d)(?=$|[\s|*,.;:!])/gi;
 
 /* - "TO" als los woord in het ROEPNUMMER-deel ("SANTO-600 TO | J.Eclaire"),
      hoofdletters maken niet uit                                           */
@@ -235,8 +236,8 @@ function haalKenmerkenWeg(tekst, kenmerken){
             kenmerken.add(code.toUpperCase().replace(/[.\s]/g, ""));
             return " ";
         })
-        .replace(KENMERK_SIGNA, (_, voor) => {
-            kenmerken.add("SIGNA");
+        .replace(KENMERK_SIGNA, (_, voor, code) => {
+            kenmerken.add(code.toUpperCase());
             return voor + " ";
         })
         .replace(/\s+/g, " ")
@@ -245,7 +246,7 @@ function haalKenmerkenWeg(tekst, kenmerken){
 
 /* sorteerKenmerken(kenmerken)
    Zet een Set met kenmerken om naar een lijst in de vaste volgorde van
-   RADIO_KENMERKEN (TO, R, SIGNA), zodat de tegel altijd gelijk oogt. */
+   RADIO_KENMERKEN (TO, R, LRD, SIGNA), zodat de tegel altijd gelijk oogt. */
 function sorteerKenmerken(kenmerken){
 
     return RADIO_KENMERKEN

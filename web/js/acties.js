@@ -15,7 +15,7 @@ const RECHTEN = [
     { id: "inmelden",  naam: "Ploegen in- en uitmelden", aan: true },
     { id: "notities",  naam: "Notities schrijven", aan: true },
     { id: "burgers",   naam: "Burgers en tellers aanpassen", aan: true },
-    { id: "beheer",    naam: "Nieuwe dienst starten en alles wissen", aan: false }
+    { id: "beheer",    naam: "Nieuwe dienst starten, alles wissen en radiokanalen kiezen", aan: false }
 ];
 
 /* Wat binnenkomt kan van iemand anders zijn: enkel gewone, korte waarden */
@@ -58,6 +58,7 @@ const ACTIES = {
     zetBurger:        { recht: "burgers",  doe: (b, mag, naam, aan) => Bord.zetBurger(b, naam, aan) },
     zetBurgerAantal:  { recht: "burgers",  doe: (b, mag, naam, n) => Bord.zetBurgerAantal(b, naam, n) },
     burgerWeg:        { recht: "burgers",  doe: (b, mag, naam) => Bord.burgerWeg(b, naam) },
+    zetKanaal:        { recht: "beheer",   doe: (b, mag, id, aan) => { if(typeof id === "string" && id.length <= 60) Bord.zetKanaal(b, id, !!aan); } },
     zetTelling:       { recht: "burgers",  doe: (b, mag, naam, n) => { if(b.ploegen.some(p => p.naam === naam)) Bord.zetTelling(b, naam, n); } },
     nieuweDienst:     { recht: "beheer",   doe: b => Bord.nieuweDienst(b) },
     wisPloegen:       { recht: "beheer",   doe: b => Bord.wisPloegen(b) },

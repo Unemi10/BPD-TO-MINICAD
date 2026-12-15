@@ -40,6 +40,8 @@ function netjes(ruw){
     })).filter(p => p.id && p.naam);
     schoon.burgers = l(b.burgers).map(x => ({ naam: t(x.naam, 40), aan: !!x.aan, aantal: n(x.aantal) })).filter(x => x.naam);
     schoon.log = l(b.log).map(x => Object.assign({ t: n(x.t), soort: t(x.soort, 20).replace(/[^a-z]/g, ""), tekst: t(x.tekst, 500) }, x.door ? { door: t(x.door, 24) } : {}));
+    schoon.kanalen = l(b.kanalen).map(k => ({ id: t(k.id, 60), naam: t(k.naam, 60), aantal: n(k.aantal) })).filter(k => k.id).slice(0, 60);
+    schoon.kanalenUit = ts(b.kanalenUit).slice(0, 60);
     Object.entries(b.tellingen && typeof b.tellingen === "object" ? b.tellingen : {}).forEach(([naam, aantal]) => Bord.zetTelling(schoon, naam.slice(0, 40), n(aantal)));
     return schoon;
 }
