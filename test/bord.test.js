@@ -210,23 +210,37 @@ test("een bord van voor de burgers blijft werken", () => {
     Bord.verslag(b);
 });
 
-test("radio: enkel onze kanalen, koppels samen, geen burgers", () => {
+test("radio: elk kanaal telt mee, koppels samen, geen burgers, zonder kanaal niet", () => {
     const b = Bord.nieuwBord();
     Bord.syncRadio(b, [
         op("SANTO-12 | Jan"), op("SANTO 12 | Piet"), op("BURG | Els"),
-        op("WYCAN-3 | Tom", [{ id: 999, name: "Ander kanaal" }]), { name: null }
+        op("WYCAN-3 | Tom", [{ id: "01xyz", name: "Ander kanaal" }]), op("SANTO-5 | Bo", []), { name: null }
     ]);
-    assert.deepEqual(b.ploegen.map(p => [p.naam, p.spelers.join("+")]), [["SANTO-12", "Jan+Piet"]]);
+    assert.deepEqual(b.ploegen.map(p => [p.naam, p.spelers.join("+")]), [["SANTO-12", "Jan+Piet"], ["WYCAN-3", "Tom"]]);
 });
 
-test("nieuwe radio: kanaal-id als tekst telt mee, oude onbekende kanalen niet, geen burgers", () => {
+test("radiokanalen: het bord onthoudt ze met het aantal, uitvinken haalt vrije ploegen weg", () => {
     const b = Bord.nieuwBord();
-    const nieuw = [{ id: "01jabc123", name: "BPD Algemeen" }];
-    Bord.syncRadio(b, [
-        op("INP-12 | Peeters", nieuw), op("SANTO-4 | An", nieuw), op("BURG | Els", nieuw),
-        op("WYCAN-3 | Tom", [{ id: 999, name: "Ander kanaal" }]), op("SANTO-5 | Bo", [{ id: "", name: "" }])
-    ]);
-    assert.deepEqual(b.ploegen.map(p => p.naam).sort(), ["INP-12", "SANTO-4"]);
+    const A = [{ id: "01a", name: "BPD Algemeen" }], C = [{ id: "01c", name: "CIC" }];
+    const lijst = [op("SANTO-4 | An", A), op("INP-12 | Peeters", C), op("SANTO-7 | Bo", C)];
+    Bord.syncRadio(b, lijst);
+    assert.deepEqual(b.kanalen, [{ id: "01a", naam: "BPD Algemeen", aantal: 1 }, { id: "01c", naam: "CIC", aantal: 2 }]);
+    Bord.koppel(b, Bord.ploeg(b, b.ploegen.find(p => p.naam === "SANTO-7").id).id, Bord.maakMelding(b, { titel: "Test" }).id);
+    Bord.zetKanaal(b, "01c", false);
+    for(let i = 0; i < 5; i++) Bord.syncRadio(b, lijst);
+    assert.deepEqual(b.ploegen.map(p => [p.naam, !!p.radioWeg]).sort(), [["SANTO-4", false], ["SANTO-7", true]]);
+    assert.equal(b.kanalen.length, 2, "een uitgevinkt kanaal blijft in de lijst");
+    Bord.zetKanaal(b, "01c", true);
+    Bord.syncRadio(b, lijst);
+    assert.deepEqual(b.ploegen.map(p => p.naam).sort(), ["INP-12", "SANTO-4", "SANTO-7"]);
+    assert.deepEqual(b.kanalenUit, []);
+});
+
+test("radiokanalen: een oud bord zonder kanalen blijft werken", () => {
+    const b = Bord.lees(JSON.stringify({ versie: 2, ploegen: [], meldingen: [] }));
+    assert.deepEqual([b.kanalen, b.kanalenUit], [[], []]);
+    Bord.syncRadio(b, [op("SANTO-1 | X")]);
+    assert.equal(b.ploegen.length, 1);
 });
 
 test("radio: één gemist antwoord haalt niemand weg, bezige ploegen blijven", () => {

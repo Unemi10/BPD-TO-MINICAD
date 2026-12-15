@@ -68,18 +68,24 @@ test("FALCON en EAGLE tellen als AE, en vol is precies het maximum", () => {
     assert.equal(regel(maak("SANTO*2"), "WYCAN").vol, false, "0 van 0 is niet vol");
 });
 
-test("tags: de soort van een politieploeg, behalve bij SANTO en WYCAN", () => {
+test("tags: enkel de kenmerken van de radio, nooit de soort die al in de roepnaam staat", () => {
     const tags = (naam, ...kenmerken) => Inzet.tagsVan({ naam, dienst: Roepnummers.dienstVoor(naam, "Politie"), tags: kenmerken });
-    assert.deepEqual(tags("SANTO-12"), []);
-    assert.deepEqual(tags("WYCAN-3"), []);
+    for(const naam of ["SANTO-12", "WYCAN-3", "SIGMA-406", "MIKE-426", "CANINE-450", "BLAINE-570", "JEF_KLAK2", "COBRA", "ZW-01", "12"])
+        assert.deepEqual(tags(naam), [], naam);
     assert.deepEqual(tags("SANTO-12", "TO", "SIGNA"), ["TO", "SIGNA"]);
-    assert.deepEqual(tags("CANINE-1"), ["K9"]);
-    assert.deepEqual(tags("K9-1"), ["K9"]);
-    assert.deepEqual(tags("FALCON-2", "TO"), ["FALCON", "TO"]);
-    assert.deepEqual(tags("SIGNA-1", "SIGNA"), ["SIGNA"], "nooit dubbel");
-    for(const naam of ["PIT-01", "ZW-01", "OFF-3", "DEP2K-212"]) assert.deepEqual(tags(naam), [], naam);
-    assert.deepEqual(tags("COBRA"), [], "de naam zegt het al");
-    assert.deepEqual(tags("12"), []);
+    assert.deepEqual(tags("SIGMA-550", "R"), ["R"]);
+    assert.deepEqual(tags("SIGNA-1", "SIGNA", "SIGNA"), ["SIGNA"], "nooit dubbel");
+});
+
+test("omschakelen: telt de politieploegen met (R) en (LRD)", () => {
+    const p = (naam, ...tags) => ({ naam, dienst: Roepnummers.dienstVoor(naam, "Politie"), tags, spelers: [] });
+    const lijst = [p("SANTO-1", "R"), p("SANTO-2", "R", "LRD"), p("SIGMA-3", "LRD"), p("SANTO-4", "TO"), p("ZW-01", "R")];
+    assert.deepEqual(Inzet.omschakelKlaar(lijst).map(k => [k.code, k.n, k.ploegen]),
+        [["R", 2, ["SANTO-1", "SANTO-2"]], ["LRD", 2, ["SANTO-2", "SIGMA-3"]]]);
+    assert.deepEqual(Inzet.omschakelKlaar([p("SANTO-9")]), [], "niets als niemand kan omschakelen");
+    assert.deepEqual(Roepnummers.parseRadioName("SANTO-12 (LRD) | Jan").kenmerken, ["LRD"]);
+    assert.equal(Roepnummers.parseRadioName("SANTO-12 (LRD) | Jan").roepnummer, "SANTO-12");
+    assert.deepEqual(Roepnummers.parseRadioName("LRD-1 | Piet").kenmerken, [], "LRD als roepnummer is geen kenmerk");
 });
 
 test("SIGNA telt ook als kenmerk achter een ander roepnummer", () => {
