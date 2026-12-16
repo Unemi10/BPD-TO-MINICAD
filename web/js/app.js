@@ -236,7 +236,6 @@ function tekenTellers(){
     }));
 }
 
-const VOLGORDE = { vrij: 0, nb: 1, transport: 2, pauze: 3 };
 
 const compact = () => voorkeur.compact || (voorkeur.autoCompact && bord.ploegen.length >= COMPACT_VANAF);
 
@@ -249,7 +248,8 @@ function tekenPloegen(){
     const past = p => (!filter || p.status === filter) &&
         (!zoek || [p.naam, p.notitie, ...p.spelers].join(" ").toLowerCase().includes(zoek));
 
-    const lijst = bord.ploegen.filter(past).sort((a, b) => VOLGORDE[a.status] - VOLGORDE[b.status] || opNaam(a, b));
+    /* Vaste plaats: enkel op roepnummer. Een andere status verandert de kleur, nooit de plek. */
+    const lijst = bord.ploegen.filter(past).sort(opNaam);
 
     /* Per dienst, of per roepnaam in de volgorde van de diensten */
     const namen = voorkeur.perRoepnaam
