@@ -236,6 +236,15 @@ test("radiokanalen: het bord onthoudt ze met het aantal, uitvinken haalt vrije p
     assert.deepEqual(b.kanalenUit, []);
 });
 
+test("radio: een ploeg verhuist naar de juiste dienst als het voorvoegsel gekend wordt", () => {
+    const b = Bord.nieuwBord();
+    Bord.syncRadio(b, [op("HVPK | Stan")]);
+    b.ploegen[0].dienst = "Politie";              /* zoals voor HVPK bij Ambulance hoorde */
+    assert.equal(Bord.syncRadio(b, [op("HVPK | Stan")]), true);
+    assert.equal(b.ploegen[0].dienst, "Ambulance");
+    assert.equal(Bord.syncRadio(b, [op("HVPK | Stan")]), false, "daarna niets meer te doen");
+});
+
 test("radiokanalen: een oud bord zonder kanalen blijft werken", () => {
     const b = Bord.lees(JSON.stringify({ versie: 2, ploegen: [], meldingen: [] }));
     assert.deepEqual([b.kanalen, b.kanalenUit], [[], []]);

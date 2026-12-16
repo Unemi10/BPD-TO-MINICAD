@@ -86,6 +86,7 @@ test("omschakelen: telt de politieploegen met (R) en (LRD)", () => {
     assert.deepEqual(Roepnummers.parseRadioName("SANTO-12 (LRD) | Jan").kenmerken, ["LRD"]);
     assert.equal(Roepnummers.parseRadioName("SANTO-12 (LRD) | Jan").roepnummer, "SANTO-12");
     assert.deepEqual(Roepnummers.parseRadioName("LRD-1 | Piet").kenmerken, [], "LRD als roepnummer is geen kenmerk");
+    for(const naam of ["HVPK", "HVPK-1", "HVPK 2"]) assert.equal(Roepnummers.dienstVoor(naam, "Politie"), "Ambulance", naam);
     for(const naam of ["WYCAN-426 | Stan (signal)", "WYCAN-426 (SIGNAL) | Stan", "WYCAN-426 | Stan signal", "WYCAN-426 [Signalisatie] | Stan"]){
         const r = Roepnummers.parseRadioName(naam);
         assert.deepEqual([r.roepnummer, r.speler, r.kenmerken], ["WYCAN-426", "Stan", ["SIGNA"]], naam);
