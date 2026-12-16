@@ -512,6 +512,10 @@ function syncRadio(bord, gebruikers){
             gewijzigd = true;
         }
 
+        /* De dienst volgt het roepnummer: komt er een voorvoegsel bij (zoals HVPK), dan verhuist de ploeg */
+        const dienst = R.dienstVoor(naam, R.STANDAARD_DIENST);
+        if(p.dienst !== dienst){ p.dienst = dienst; gewijzigd = true; }
+
         Object.assign(p, { radio: true, radioWeg: false, gemist: 0, spelers: item.spelers, tags: item.tags });
     });
 

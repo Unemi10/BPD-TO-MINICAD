@@ -17,7 +17,7 @@ const RADIO_STANDAARD_DIENST = "Politie";
    Mist er een code? Voeg ze hier gewoon toe tussen de aanhalingstekens. */
 const RADIO_DIENSTEN = [
     { dienst: "Brandweer", begint: ["OFF", "OOFF", "BWM", "STAG", "ZONE", "BAMBU"] },
-    { dienst: "Ambulance", begint: ["ZW", "PIT", "MUG"] },
+    { dienst: "Ambulance", begint: ["ZW", "PIT", "MUG", "HVPK"] },
     { dienst: "Depannage", begint: ["DEP", "F.A.S.T", "FAST", "LSRA"] },
     { dienst: "Burgers",   begint: ["BURG", "BIO"] }
 ];
