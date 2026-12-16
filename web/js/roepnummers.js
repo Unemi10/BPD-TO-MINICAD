@@ -43,13 +43,16 @@ const RADIO_KENMERKEN = [
 
 /* Herkenning van de kenmerken in de radionaam:
    - met haakjes, overal in de naam:
-       "(TO)", "[TO]", "(T.O.)", "(R)", "[R]", "(LRD)", "(SIGNA)", "[SIGNA]"     */
-const KENMERK_HAAKJES = /[\(\[\{]\s*(T\.?\s?O\.?|R|LRD|SIGNA)\s*[\)\]\}]/gi;
+       "(TO)", "[TO]", "(T.O.)", "(R)", "[R]", "(LRD)", "(SIGNA)", "[SIGNA]", "(signal)", "(signalisatie)"     */
+const KENMERK_HAAKJES = /[\(\[\{]\s*(T\.?\s?O\.?|R|LRD|SIGNALISATIE|SIGNAL|SIGNA)\s*[\)\]\}]/gi;
 
 /* - "SIGNA" of "LRD" als los woord zonder haakjes, overal in de naam
      ("SANTO-112 SIGNA | Owen", "SANTO-112 LRD | Owen"),
      maar niet als het zelf het roepnummer is ("SIGNA-1 | Jan", "LRD-1 | Jan")          */
-const KENMERK_SIGNA = /(^|[\s|*,;:\-–])(SIGNA|LRD)(?!\s*[-–]?\s*\d)(?=$|[\s|*,.;:!])/gi;
+const KENMERK_SIGNA = /(^|[\s|*,;:\-–])(SIGNALISATIE|SIGNAL|SIGNA|LRD)(?!\s*[-–]?\s*\d)(?=$|[\s|*,.;:!])/gi;
+
+/* "signal" en "signalisatie" betekenen hetzelfde als SIGNA */
+const codeVan = c => { c = c.toUpperCase().replace(/[.\s]/g, ""); return c.startsWith("SIGNA") ? "SIGNA" : c; };
 
 /* - "TO" als los woord in het ROEPNUMMER-deel ("SANTO-600 TO | J.Eclaire"),
      hoofdletters maken niet uit                                           */
@@ -233,11 +236,11 @@ function haalKenmerkenWeg(tekst, kenmerken){
     return String(tekst || "")
         .replace(KENMERK_HAAKJES, (_, code) => {
             /* "T.O." → "TO", "r" → "R" */
-            kenmerken.add(code.toUpperCase().replace(/[.\s]/g, ""));
+            kenmerken.add(codeVan(code));
             return " ";
         })
         .replace(KENMERK_SIGNA, (_, voor, code) => {
-            kenmerken.add(code.toUpperCase());
+            kenmerken.add(codeVan(code));
             return voor + " ";
         })
         .replace(/\s+/g, " ")
